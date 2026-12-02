@@ -11,6 +11,15 @@ import {
 import { BarChart3, TrendingUp, Calendar } from 'lucide-react';
 import { formatINR, formatCompactINR } from '../utils/formatters';
 
+const CHART_MARGIN = { top: 10, right: 10, left: -10, bottom: 0 };
+const X_AXIS_LINE = { stroke: 'rgba(38,50,56,0.12)' };
+const X_AXIS_TICK = { fill: '#7B8490', fontSize: 12, fontWeight: 500 };
+const Y_AXIS_TICK = { fill: '#7B8490', fontSize: 11, fontWeight: 500 };
+const LEGEND_WRAPPER_STYLE = { paddingBottom: '16px', fontSize: '12px', fontWeight: 600, color: '#5C6672' };
+const BAR_RADIUS = [5, 5, 0, 0];
+
+const getMinBarPointSize = (value) => (Number(value) > 0 ? 3 : 0);
+
 function CustomTooltip({ active, payload, label }) {
   if (active && payload && payload.length) {
     return (
@@ -43,8 +52,8 @@ export default function MonthlyChart({ data = [] }) {
   const hasData = Array.isArray(data) && data.length > 0;
 
   return (
-    <div className="glass-surface rounded-2xl p-5 sm:p-6 minimal-card flex flex-col justify-between h-full">
-      <div>
+    <div className="glass-surface rounded-2xl p-5 sm:p-6 minimal-card flex flex-col justify-between h-full min-w-0">
+      <div className="min-w-0">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
           <div>
             <div className="flex items-center gap-2.5">
@@ -70,7 +79,7 @@ export default function MonthlyChart({ data = [] }) {
           )}
         </div>
 
-        <div className="h-72 w-full">
+        <div className="h-72 w-full min-w-0">
           {!hasData ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-6 rounded-2xl glass-secondary">
               <div className="w-10 h-10 rounded-xl glass-elevated text-[#E87935] flex items-center justify-center mb-3">
@@ -82,23 +91,23 @@ export default function MonthlyChart({ data = [] }) {
               </p>
             </div>
           ) : (
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height={288} minWidth={0}>
               <BarChart
                 data={data}
-                margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
+                margin={CHART_MARGIN}
                 barGap={8}
               >
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(38,50,56,0.08)" />
                 <XAxis
                   dataKey="month"
                   tickLine={false}
-                  axisLine={{ stroke: 'rgba(38,50,56,0.12)' }}
-                  tick={{ fill: '#7B8490', fontSize: 12, fontWeight: 500 }}
+                  axisLine={X_AXIS_LINE}
+                  tick={X_AXIS_TICK}
                 />
                 <YAxis
                   tickLine={false}
                   axisLine={false}
-                  tick={{ fill: '#7B8490', fontSize: 11, fontWeight: 500 }}
+                  tick={Y_AXIS_TICK}
                   tickFormatter={(val) => formatCompactINR(val)}
                 />
                 <Tooltip content={<CustomTooltip />} />
@@ -106,21 +115,25 @@ export default function MonthlyChart({ data = [] }) {
                   verticalAlign="top"
                   align="right"
                   iconType="circle"
-                  wrapperStyle={{ paddingBottom: '16px', fontSize: '12px', fontWeight: 600, color: '#5C6672' }}
+                  wrapperStyle={LEGEND_WRAPPER_STYLE}
                 />
                 <Bar
                   name="Income"
                   dataKey="income"
                   fill="#1E8E5A"
-                  radius={[5, 5, 0, 0]}
+                  radius={BAR_RADIUS}
                   maxBarSize={30}
+                  minPointSize={getMinBarPointSize}
+                  isAnimationActive={false}
                 />
                 <Bar
                   name="Expenses"
                   dataKey="expense"
                   fill="#D94E5A"
-                  radius={[5, 5, 0, 0]}
+                  radius={BAR_RADIUS}
                   maxBarSize={30}
+                  minPointSize={getMinBarPointSize}
+                  isAnimationActive={false}
                 />
               </BarChart>
             </ResponsiveContainer>

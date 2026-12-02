@@ -143,14 +143,14 @@ export default function DashboardPage() {
 
       {/* ── Section 3: Charts Row ─── */}
       <div className="animate-section-3 grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 items-stretch">
-        <div className="lg:col-span-2 flex flex-col">
+        <div className="lg:col-span-2 flex flex-col min-w-0">
           {loading ? (
             <ChartSkeleton height="h-80" />
           ) : (
             <MonthlyChart data={monthlyStats} />
           )}
         </div>
-        <div className="lg:col-span-1 flex flex-col">
+        <div className="lg:col-span-1 flex flex-col min-w-0">
           {loading ? (
             <ChartSkeleton height="h-80" />
           ) : (

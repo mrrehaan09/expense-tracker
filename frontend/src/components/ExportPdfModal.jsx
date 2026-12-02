@@ -362,12 +362,12 @@ export default function ExportPdfModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto" role="dialog" aria-modal="true">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 glass-modal-backdrop transition-opacity"
+        className="fixed inset-0 glass-dialog-backdrop transition-opacity"
         onClick={onClose}
       />
 
       {/* Modal Dialog */}
-      <div className="relative w-full max-w-xl glass-modal rounded-3xl overflow-hidden z-10 flex flex-col max-h-[92vh] animate-scale-in">
+      <div className="relative w-full max-w-xl glass-dialog rounded-3xl overflow-hidden z-10 flex flex-col max-h-[92vh] animate-scale-in">
         {/* Header */}
         <div className="px-5 sm:px-6 py-4 glass-modal-header flex items-center justify-between flex-shrink-0">
           <div className="flex items-center gap-3">

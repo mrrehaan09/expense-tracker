@@ -698,11 +698,11 @@ export default function GroupsPage() {
       {isGroupModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
           <div
-            className="fixed inset-0 glass-modal-backdrop transition-opacity"
+            className="fixed inset-0 glass-dialog-backdrop transition-opacity"
             onClick={() => setIsGroupModalOpen(false)}
           />
 
-          <div className="relative w-full max-w-md glass-modal rounded-3xl overflow-hidden z-10 animate-scale-in">
+          <div className="relative w-full max-w-md glass-dialog rounded-3xl overflow-hidden z-10 animate-scale-in">
             <div className="px-6 py-4 glass-modal-header flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-2xl glass-secondary text-[#E87935] flex items-center justify-center">

@@ -255,14 +255,14 @@ export default function AddTransactionModal({
     >
       {/* Translucent Ambient Backdrop */}
       <div
-        className="fixed inset-0 glass-modal-backdrop transition-opacity"
+        className="fixed inset-0 glass-dialog-backdrop transition-opacity"
         onClick={handleClose}
       />
 
       {/* Floating Liquid Glass Modal */}
-      <div className="relative w-full max-w-lg glass-modal rounded-3xl overflow-hidden z-10 animate-scale-in my-auto flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[90vh]">
+      <div className="relative w-full max-w-lg glass-dialog rounded-3xl overflow-hidden z-10 animate-scale-in my-auto flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[94vh]">
         {/* Layered Glass Header */}
-        <div className="px-5 sm:px-6 py-4 glass-modal-header flex items-center justify-between shrink-0">
+        <div className="px-5 sm:px-6 py-3.5 glass-modal-header flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl glass-secondary flex items-center justify-center text-[#E87935] shadow-xs">
               {isEditing ? <Pencil className="w-4 h-4" /> : <Plus className="w-4.5 h-4.5" />}
@@ -294,7 +294,7 @@ export default function AddTransactionModal({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
-          <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
+          <div className="p-4 sm:p-5 space-y-3 sm:space-y-3.5 overflow-y-auto flex-1">
             {error && (
               <div className="p-3 bg-[#D94E5A]/15 border border-[#D94E5A]/30 text-[#B42333] text-xs font-semibold rounded-2xl flex items-center gap-2 backdrop-blur-sm">
                 <AlertCircle className="w-4 h-4 shrink-0 text-[#D94E5A]" />
@@ -334,7 +334,7 @@ export default function AddTransactionModal({
             </div>
 
             {/* Title & Amount Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
               <div>
                 <label
                   htmlFor="tx-title-input"
@@ -349,7 +349,7 @@ export default function AddTransactionModal({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g. Groceries, Fuel, Rent"
-                  className="w-full px-3.5 py-2.5 text-xs glass-input rounded-xl text-[#1F2933] placeholder-[#7B8490] font-medium"
+                  className="w-full px-3.5 py-2 text-xs glass-input rounded-xl text-[#1F2933] placeholder-[#7B8490] font-medium"
                 />
               </div>
 
@@ -370,13 +370,13 @@ export default function AddTransactionModal({
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="0.00"
-                  className="w-full px-3.5 py-2.5 text-xs glass-input rounded-xl font-bold text-[#1F2933] placeholder-[#7B8490] tabular-nums"
+                  className="w-full px-3.5 py-2 text-xs glass-input rounded-xl font-bold text-[#1F2933] placeholder-[#7B8490] tabular-nums"
                 />
               </div>
             </div>
 
             {/* Group Selector & Inline Group Creation */}
-            <div className="p-3.5 glass-secondary rounded-2xl space-y-2.5">
+            <div className="p-3 glass-secondary rounded-2xl space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="tx-group-select"
@@ -400,7 +400,7 @@ export default function AddTransactionModal({
                   id="tx-group-select"
                   value={selectedGroup}
                   onChange={(e) => setSelectedGroup(e.target.value)}
-                  className="w-full appearance-none px-3.5 py-2.5 pr-9 text-xs glass-input rounded-xl text-[#1F2933] font-medium cursor-pointer"
+                  className="w-full appearance-none px-3.5 py-2 pr-9 text-xs glass-input rounded-xl text-[#1F2933] font-medium cursor-pointer"
                 >
                   <option value="">Personal Transaction (No Group)</option>
                   {groups.map((grp) => (
@@ -475,7 +475,7 @@ export default function AddTransactionModal({
             </div>
 
             {/* Category & Payment Method Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
               <div>
                 <label
                   htmlFor="tx-category-select"
@@ -489,7 +489,7 @@ export default function AddTransactionModal({
                     id="tx-category-select"
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full appearance-none px-3.5 py-2.5 pr-9 text-xs glass-input rounded-xl text-[#1F2933] font-medium cursor-pointer"
+                    className="w-full appearance-none px-3.5 py-2 pr-9 text-xs glass-input rounded-xl text-[#1F2933] font-medium cursor-pointer"
                   >
                     {categories.map((c) => (
                       <option key={c} value={c}>
@@ -517,7 +517,7 @@ export default function AddTransactionModal({
                     id="tx-payment-select"
                     value={paymentMethod}
                     onChange={(e) => setPaymentMethod(e.target.value)}
-                    className="w-full appearance-none px-3.5 py-2.5 pr-9 text-xs glass-input rounded-xl text-[#1F2933] font-medium cursor-pointer"
+                    className="w-full appearance-none px-3.5 py-2 pr-9 text-xs glass-input rounded-xl text-[#1F2933] font-medium cursor-pointer"
                   >
                     {PAYMENT_METHODS.map((method) => (
                       <option key={method} value={method}>
@@ -534,7 +534,7 @@ export default function AddTransactionModal({
             </div>
 
             {/* Date & Note Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3.5">
               <div>
                 <label
                   htmlFor="tx-date-input"
@@ -548,7 +548,7 @@ export default function AddTransactionModal({
                   type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-xs glass-input rounded-xl text-[#1F2933] font-medium [color-scheme:light]"
+                  className="w-full px-3.5 py-2 text-xs glass-input rounded-xl text-[#1F2933] font-medium [color-scheme:light]"
                 />
               </div>
 
@@ -566,13 +566,13 @@ export default function AddTransactionModal({
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="e.g. UPI Ref, remarks"
-                  className="w-full px-3.5 py-2.5 text-xs glass-input rounded-xl text-[#1F2933] placeholder-[#7B8490] font-medium"
+                  className="w-full px-3.5 py-2 text-xs glass-input rounded-xl text-[#1F2933] placeholder-[#7B8490] font-medium"
                 />
               </div>
             </div>
 
             {/* Custom Transaction Tags */}
-            <div className="p-3.5 glass-secondary rounded-2xl space-y-2.5">
+            <div className="p-3 glass-secondary rounded-2xl space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="tx-tag-input"
@@ -665,7 +665,7 @@ export default function AddTransactionModal({
           </div>
 
           {/* Glass Footer Actions */}
-          <div className="px-5 sm:px-6 py-4 glass-modal-footer flex items-center justify-end gap-2.5 shrink-0">
+          <div className="px-5 sm:px-6 py-3.5 glass-modal-footer flex items-center justify-end gap-2.5 shrink-0">
             <button
               type="button"
               disabled={loading}

@@ -1673,7 +1673,7 @@ export default function TransactionsPage() {
                 right: `${desktopPopoverPos.right}px`,
                 maxHeight: `${desktopPopoverPos.maxHeight}px`,
               }}
-              className="hidden md:flex flex-col fixed z-50 w-[min(90vw,680px)] glass-modal rounded-3xl overflow-hidden animate-scale-in"
+              className="hidden md:flex flex-col fixed z-50 w-[min(90vw,680px)] glass-filter-popover rounded-3xl overflow-hidden animate-scale-in"
             >
               <form onSubmit={handleApplyFilters} className="flex flex-col min-h-0 flex-1">
                 <div className="px-5 py-3.5 glass-modal-header flex items-center justify-between shrink-0">
@@ -1744,7 +1744,7 @@ export default function TransactionsPage() {
           />
           <form
             onSubmit={handleApplyFilters}
-            className="relative z-10 w-full max-w-full overflow-x-hidden glass-modal rounded-t-3xl max-h-[86dvh] flex flex-col animate-fade-in-up"
+            className="relative z-10 w-full max-w-full overflow-x-hidden glass-filter-popover rounded-t-3xl max-h-[86dvh] flex flex-col animate-fade-in-up"
           >
             <div className="px-5 py-4 glass-modal-header flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2 min-w-0">
