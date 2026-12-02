@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useExpenses } from '../context/ExpenseContext';
 import Sidebar from './Sidebar';
+import Footer from './Footer';
 import AddTransactionModal from './AddTransactionModal';
 import ExportPdfModal from './ExportPdfModal';
 import {
@@ -26,55 +27,59 @@ export default function AppLayout() {
     groups,
     fetchExpenses,
     isModalOpen,
-    setIsModalOpen,
+    editingTransaction,
+    openCreateTransactionModal,
+    closeTransactionModal,
     isExportModalOpen,
     setIsExportModalOpen,
   } = useExpenses();
 
-  // Page titles by pathname
-  const pageTitle = {
-    '/dashboard': 'Financial Dashboard',
-    '/transactions': 'Transaction Ledger',
-    '/groups': 'Expense Groups',
-    '/analytics': 'Analytics & Insights',
-  }[location.pathname] || 'FinTrack';
+  const pageTitle =
+    {
+      '/dashboard': 'Financial Dashboard',
+      '/transactions': 'Transaction Ledger',
+      '/groups': 'Expense Groups',
+      '/analytics': 'Analytics & Insights',
+    }[location.pathname] || 'FinTrack';
 
-  const todayFormatted = new Intl.DateTimeFormat('en-IN', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).format(new Date());
+  const [todayFormatted] = useState(() =>
+    new Intl.DateTimeFormat('en-IN', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(new Date())
+  );
 
   return (
-    <div className="min-h-screen bg-[#0B0B0D] text-[#F5F1E8] flex">
+    <div className="min-h-screen liquid-canvas text-[#263238] flex">
       {/* 1. Sidebar */}
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       {/* 2. Main Content Container */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Sticky Top Navbar */}
-        <header className="sticky top-0 z-10 bg-[#101013]/90 backdrop-blur-md border-b border-[#302B25] px-4 sm:px-8 py-3 flex items-center justify-between">
+        {/* Floating Frosted Glass Top Navbar */}
+        <header className="sticky top-3 z-10 glass-header mx-4 sm:mx-6 lg:mx-8 mt-3 lg:mt-4 rounded-2xl px-4 sm:px-6 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 mr-2">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-[#A6A19A] hover:text-[#F5F1E8] hover:bg-[#1E1E23] transition border border-transparent hover:border-[#302B25] shrink-0"
+              className="lg:hidden p-2 rounded-xl text-[#5C6672] hover:text-[#263238] hover:bg-[#F7F5F1] transition border border-transparent hover:border-[#263238]/10 shrink-0"
               aria-label="Open sidebar"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <h1 className="text-sm sm:text-base lg:text-lg font-black text-[#F5F1E8] tracking-tight truncate">
+                <h1 className="text-sm sm:text-base lg:text-lg font-black text-[#263238] tracking-tight truncate">
                   {pageTitle}
                 </h1>
-                <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2EB872]/10 text-[#2EB872] border border-[#2EB872]/20 px-2.5 py-0.5 rounded-full shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#2EB872] animate-pulse" />
+                <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#ECFDF5] text-[#1E8E5A] border border-[#A7F3D0] px-2.5 py-0.5 rounded-full shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#1E8E5A] animate-pulse" />
                   Live Sync
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 text-xs text-[#A6A19A] mt-0.5 truncate">
-                <Calendar className="w-3.5 h-3.5 text-[#A6A19A] shrink-0" />
+              <div className="flex items-center gap-1.5 text-xs text-[#7B8490] mt-0.5 truncate">
+                <Calendar className="w-3.5 h-3.5 text-[#7B8490] shrink-0" />
                 <span className="truncate">{todayFormatted}</span>
               </div>
             </div>
@@ -82,31 +87,29 @@ export default function AppLayout() {
 
           {/* Action buttons in header */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            {/* Quick Export PDF */}
             <button
               onClick={() => setIsExportModalOpen(true)}
               disabled={transactions.length === 0}
               title="Export complete financial statement as PDF"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 bg-[#1E1E23] hover:bg-[#25252B] active:bg-[#1E1E23] text-[#F5F1E8] text-xs font-semibold rounded-xl transition cursor-pointer border border-[#302B25] hover:border-[#D4AF72]/40 disabled:opacity-40 shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 glass-btn-secondary text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-40 shrink-0"
             >
-              <FileDown className="w-3.5 h-3.5 text-[#D4AF72]" />
+              <FileDown className="w-3.5 h-3.5 text-[#E87935]" />
               <span className="hidden md:inline">Export PDF</span>
             </button>
 
-            {/* Refresh from MongoDB */}
             <button
               onClick={() => fetchExpenses(true)}
               disabled={isRefreshing || loading}
               title="Refresh Records"
-              className="p-2 text-[#A6A19A] hover:text-[#F5F1E8] hover:bg-[#1E1E23] rounded-xl transition border border-transparent hover:border-[#302B25] disabled:opacity-50 cursor-pointer shrink-0"
+              aria-label="Refresh records"
+              className="p-2 text-[#5C6672] hover:text-[#263238] hover:bg-white/75 rounded-xl transition border border-transparent hover:border-white/70 disabled:opacity-50 cursor-pointer shrink-0"
             >
-              <RotateCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#D4AF72]' : ''}`} />
+              <RotateCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#E87935]' : ''}`} />
             </button>
 
-            {/* Add Transaction (Primary Gold CTA) */}
             <button
-              onClick={() => setIsModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 bg-[#D4AF72] hover:bg-[#E0C28A] active:bg-[#B89455] text-[#0B0B0D] text-xs font-bold rounded-xl shadow-sm transition cursor-pointer shrink-0 whitespace-nowrap"
+              onClick={openCreateTransactionModal}
+              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 glass-btn-primary text-xs font-bold rounded-xl cursor-pointer shrink-0 whitespace-nowrap"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
               <span className="hidden sm:inline">Add Transaction</span>
@@ -115,19 +118,32 @@ export default function AppLayout() {
           </div>
         </header>
 
-        {/* Global Error Banner */}
+        {/* Global Error & Cold-Start Status Banner */}
         {error && (
-          <div className="mx-4 sm:mx-8 mt-4 p-3.5 bg-[#E05263]/10 border border-[#E05263]/25 text-[#E05263] rounded-xl text-xs flex items-center justify-between font-medium animate-fade-in">
+          <div
+            className={`mx-4 sm:mx-8 mt-4 p-3.5 rounded-xl text-xs flex items-center justify-between font-medium animate-fade-in ${error.includes('waking up')
+              ? 'bg-[#FFF4EA] border border-[#F2A65A]/40 text-[#C85D1A]'
+              : 'bg-[#FEF2F2] border border-[#FECACA] text-[#D94E5A]'
+              }`}
+          >
             <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-[#E05263] flex-shrink-0" />
+              {error.includes('waking up') ? (
+                <RotateCw className="w-4 h-4 text-[#E87935] animate-spin shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-[#D94E5A] shrink-0" />
+              )}
               <span>{error}</span>
             </div>
-            <button
-              onClick={() => fetchExpenses()}
-              className="underline font-bold text-[#F5F1E8] hover:text-white ml-3 cursor-pointer"
-            >
-              Retry
-            </button>
+            {!error.includes('waking up') && (
+              <button
+                type="button"
+                onClick={() => fetchExpenses()}
+                className="inline-flex items-center gap-1.5 px-3 py-1 bg-white hover:bg-[#FEF2F2] text-[#D94E5A] border border-[#FECACA] rounded-lg font-bold ml-3 cursor-pointer transition"
+              >
+                <RotateCw className="w-3 h-3" />
+                <span>Retry</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -135,13 +151,17 @@ export default function AppLayout() {
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           <Outlet />
         </main>
+
+        {/* Global Footer with GitHub Branding */}
+        <Footer />
       </div>
 
-      {/* Global Add Transaction Modal */}
+      {/* Global Add / Edit Transaction Modal */}
       <AddTransactionModal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={closeTransactionModal}
         onSuccess={() => fetchExpenses(true)}
+        editingTransaction={editingTransaction}
       />
 
       {/* Global Export PDF Modal */}

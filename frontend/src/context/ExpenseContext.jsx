@@ -4,6 +4,15 @@ import { useAuth } from './AuthContext';
 
 const ExpenseContext = createContext(null);
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const isNetworkOrColdStartError = (err) => {
+  // Network failures, connection drops, timeouts, or proxy/gateway cold-start errors
+  if (!err.response) return true;
+  const status = err.response.status;
+  return status === 502 || status === 503 || status === 504;
+};
+
 export function ExpenseProvider({ children }) {
   const { user } = useAuth();
 
@@ -11,6 +20,7 @@ export function ExpenseProvider({ children }) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingTransaction, setEditingTransaction] = useState(null);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [groups, setGroups] = useState([]);
 
@@ -42,8 +52,8 @@ export function ExpenseProvider({ children }) {
     }
   }, [user]);
 
-  // Fetch real data from MongoDB backend
-  const fetchExpenses = useCallback(async (isSilent = false) => {
+  // Fetch real data from MongoDB backend with automated cold-start retry
+  const fetchExpenses = useCallback(async (isSilent = false, maxRetries = 2) => {
     if (!user) {
       setLoading(false);
       return;
@@ -53,29 +63,63 @@ export function ExpenseProvider({ children }) {
     else setIsRefreshing(true);
     setError('');
 
-    try {
-      const res = await api.get('/expenses');
-      if (res.data && res.data.success) {
-        setData({
-          summary: res.data.summary || {
-            totalBalance: 0,
-            totalIncome: 0,
-            totalExpense: 0,
-            transactionCount: 0,
-          },
-          categoryBreakdown: res.data.categoryBreakdown || [],
-          monthlyStats: res.data.monthlyStats || [],
-          transactions: res.data.transactions || [],
-        });
-        fetchGroups();
+    let attempt = 0;
+    while (attempt <= maxRetries) {
+      try {
+        const res = await api.get('/expenses');
+        if (res.data && res.data.success) {
+          setData({
+            summary: res.data.summary || {
+              totalBalance: 0,
+              totalIncome: 0,
+              totalExpense: 0,
+              transactionCount: 0,
+            },
+            categoryBreakdown: res.data.categoryBreakdown || [],
+            monthlyStats: res.data.monthlyStats || [],
+            transactions: res.data.transactions || [],
+          });
+          setError('');
+          fetchGroups();
+          break; // Succeeded! Break out of retry loop
+        } else {
+          throw new Error(res.data?.message || 'Failed to fetch expenses');
+        }
+      } catch (err) {
+        const status = err.response?.status;
+
+        // Permanent client errors (401, 403, 400, etc.) must NEVER be retried
+        if (status === 401) {
+          // Handled by Axios response interceptor for session expiry redirect
+          break;
+        }
+
+        if (status >= 400 && status < 500) {
+          console.error('Client error loading expenses:', err);
+          setError(err.response?.data?.message || 'Failed to fetch expenses.');
+          break;
+        }
+
+        const canRetry = isNetworkOrColdStartError(err) && attempt < maxRetries;
+        if (canRetry) {
+          attempt += 1;
+          setError('Backend server is waking up. Retrying...');
+          await sleep(5000); // 5-second interval between cold-start retries
+        } else {
+          console.error('Failed to load expenses after retries:', err);
+          if (isNetworkOrColdStartError(err)) {
+            setError('Unable to connect to the server. Please try again.');
+          } else {
+            setError(err.response?.data?.message || 'Unable to connect to the server. Please try again.');
+          }
+          // Note: Existing valid data is preserved. We NEVER overwrite state with fake zeros on error.
+          break;
+        }
       }
-    } catch (err) {
-      console.error('Failed to load expenses:', err);
-      setError('Unable to sync records with server. Please verify your backend connection.');
-    } finally {
-      setLoading(false);
-      setIsRefreshing(false);
     }
+
+    setLoading(false);
+    setIsRefreshing(false);
   }, [user, fetchGroups]);
 
   useEffect(() => {
@@ -83,12 +127,12 @@ export function ExpenseProvider({ children }) {
     fetchGroups();
   }, [fetchExpenses, fetchGroups]);
 
-  // Create transaction
+  // Create transaction (mutations are NOT auto-retried to avoid duplicates)
   const addTransaction = async (formData) => {
     try {
       const res = await api.post('/expenses', formData);
       if (res.data && res.data.success) {
-        await fetchExpenses(true);
+        await fetchExpenses(true, 0);
         return { success: true };
       }
       return { success: false, message: 'Failed to add transaction' };
@@ -103,7 +147,7 @@ export function ExpenseProvider({ children }) {
     try {
       const res = await api.delete(`/expenses/${id}`);
       if (res.data && res.data.success) {
-        await fetchExpenses(true);
+        await fetchExpenses(true, 0);
         return { success: true };
       }
       return { success: false, message: 'Failed to delete transaction' };
@@ -118,7 +162,7 @@ export function ExpenseProvider({ children }) {
     try {
       const res = await api.put(`/expenses/${id}`, updateData);
       if (res.data && res.data.success) {
-        await fetchExpenses(true);
+        await fetchExpenses(true, 0);
         await fetchGroups();
         return { success: true, transaction: res.data.transaction };
       }
@@ -140,7 +184,7 @@ export function ExpenseProvider({ children }) {
       const res = await api.post('/groups', groupData);
       if (res.data && res.data.success) {
         await fetchGroups();
-        await fetchExpenses(true);
+        await fetchExpenses(true, 0);
         return { success: true, group: res.data.group };
       }
       return { success: false, message: 'Failed to create group' };
@@ -156,7 +200,7 @@ export function ExpenseProvider({ children }) {
       const res = await api.put(`/groups/${id}`, groupData);
       if (res.data && res.data.success) {
         await fetchGroups();
-        await fetchExpenses(true);
+        await fetchExpenses(true, 0);
         return { success: true, group: res.data.group };
       }
       return { success: false, message: 'Failed to update group' };
@@ -172,7 +216,7 @@ export function ExpenseProvider({ children }) {
       const res = await api.delete(`/groups/${id}`);
       if (res.data && res.data.success) {
         await fetchGroups();
-        await fetchExpenses(true);
+        await fetchExpenses(true, 0);
         return { success: true };
       }
       return { success: false, message: 'Failed to delete group' };
@@ -181,6 +225,21 @@ export function ExpenseProvider({ children }) {
       return { success: false, message: msg };
     }
   };
+
+  const openCreateTransactionModal = useCallback(() => {
+    setEditingTransaction(null);
+    setIsModalOpen(true);
+  }, []);
+
+  const openEditTransactionModal = useCallback((tx) => {
+    setEditingTransaction(tx || null);
+    setIsModalOpen(true);
+  }, []);
+
+  const closeTransactionModal = useCallback(() => {
+    setIsModalOpen(false);
+    setEditingTransaction(null);
+  }, []);
 
   const value = {
     user,
@@ -203,6 +262,10 @@ export function ExpenseProvider({ children }) {
     updateTransactionGroup,
     isModalOpen,
     setIsModalOpen,
+    editingTransaction,
+    openCreateTransactionModal,
+    openEditTransactionModal,
+    closeTransactionModal,
     isExportModalOpen,
     setIsExportModalOpen,
   };

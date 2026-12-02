@@ -359,33 +359,35 @@ export default function ExportPdfModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto" role="dialog" aria-modal="true">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-[#0B0B0D]/80 backdrop-blur-sm transition-opacity"
+        className="fixed inset-0 glass-modal-backdrop transition-opacity"
         onClick={onClose}
       />
 
       {/* Modal Dialog */}
-      <div className="relative w-full max-w-xl bg-[#17171B] rounded-2xl shadow-2xl border border-[#302B25] overflow-hidden z-10 flex flex-col max-h-[92vh] animate-fade-in-up">
+      <div className="relative w-full max-w-xl glass-modal rounded-3xl overflow-hidden z-10 flex flex-col max-h-[92vh] animate-scale-in">
         {/* Header */}
-        <div className="px-5 sm:px-6 py-4 border-b border-[#302B25] flex items-center justify-between bg-[#101013] flex-shrink-0">
+        <div className="px-5 sm:px-6 py-4 glass-modal-header flex items-center justify-between flex-shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#D4AF72]/15 text-[#D4AF72] flex items-center justify-center border border-[#D4AF72]/30">
+            <div className="w-9 h-9 rounded-2xl glass-secondary text-[#E87935] flex items-center justify-center">
               <FileDown className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-bold text-sm sm:text-base text-[#F5F1E8]">
+              <h3 className="font-bold text-sm sm:text-base text-[#1F2933]">
                 Export Financial Statement (PDF)
               </h3>
-              <p className="text-xs text-[#A6A19A]">
+              <p className="text-xs text-[#525E6B]">
                 Professional ledger formatted in Indian Rupees (Rs.)
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#A6A19A] hover:text-[#F5F1E8] hover:bg-[#1E1E23] transition-colors cursor-pointer"
+            aria-label="Close export modal"
+            className="w-8 h-8 rounded-xl glass-btn-secondary flex items-center justify-center text-[#525E6B] hover:text-[#1F2933] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -395,8 +397,8 @@ export default function ExportPdfModal({
         <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1">
           {/* Success Banner */}
           {exportSuccess && (
-            <div className="p-3 bg-[#2EB872]/15 border border-[#2EB872]/30 text-[#2EB872] text-xs font-semibold rounded-xl flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-[#2EB872] flex-shrink-0" />
+            <div className="p-3 bg-[#1E8E5A]/15 border border-[#1E8E5A]/30 text-[#1E8E5A] text-xs font-semibold rounded-xl flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#1E8E5A] flex-shrink-0" />
               <span>{exportSuccess}</span>
             </div>
           )}
@@ -404,11 +406,11 @@ export default function ExportPdfModal({
           {/* Date Range Presets */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <label className="text-xs font-bold text-[#F5F1E8] uppercase tracking-wider flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-[#D4AF72]" />
+              <label className="text-xs font-bold text-[#263238] uppercase tracking-wider flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-[#E87935]" />
                 Select Date Range Preset
               </label>
-              <span className="text-[11px] text-[#A6A19A] font-medium">
+              <span className="text-[11px] text-[#5C6672] font-medium">
                 {selectedPreset === 'all'
                   ? 'Complete history'
                   : selectedPreset === 'custom'
@@ -427,8 +429,8 @@ export default function ExportPdfModal({
                     onClick={() => handlePresetSelect(opt.key)}
                     className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all text-center cursor-pointer ${
                       isActive
-                        ? 'bg-[#D4AF72] text-[#0B0B0D] border-[#D4AF72] shadow-xs'
-                        : 'bg-[#131316] hover:bg-[#1E1E23] text-[#A6A19A] hover:text-[#F5F1E8] border-[#302B25]'
+                        ? 'bg-[#E87935] text-white border-[#E87935] shadow-xs'
+                        : 'bg-[#F7F5F1] hover:bg-[#F7F5F1] text-[#5C6672] hover:text-[#263238] border-[#263238]/[0.10]'
                     }`}
                   >
                     {opt.label}
@@ -439,14 +441,14 @@ export default function ExportPdfModal({
           </div>
 
           {/* Start and End Date Inputs */}
-          <div className="p-3.5 bg-[#1E1E23] rounded-xl border border-[#302B25] space-y-3">
+          <div className="p-3.5 bg-[#F7F5F1] rounded-xl border border-[#263238]/[0.10] space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-[#F5F1E8] flex items-center gap-1.5">
-                <CalendarRange className="w-3.5 h-3.5 text-[#D4AF72]" />
+              <span className="text-xs font-bold text-[#263238] flex items-center gap-1.5">
+                <CalendarRange className="w-3.5 h-3.5 text-[#E87935]" />
                 Timeframe Boundaries
               </span>
               {selectedPreset !== 'all' && selectedPreset !== 'custom' && (
-                <span className="text-[10px] bg-[#131316] text-[#D4AF72] border border-[#302B25] px-2 py-0.5 rounded-md font-semibold">
+                <span className="text-[10px] bg-[#F7F5F1] text-[#E87935] border border-[#263238]/[0.10] px-2 py-0.5 rounded-md font-semibold">
                   Preset Applied
                 </span>
               )}
@@ -454,7 +456,7 @@ export default function ExportPdfModal({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-semibold text-[#A6A19A] mb-1">
+                <label className="block text-[11px] font-semibold text-[#5C6672] mb-1">
                   Start Date (Inclusive)
                 </label>
                 <input
@@ -462,12 +464,12 @@ export default function ExportPdfModal({
                   value={startDate}
                   onChange={(e) => handleStartDateChange(e.target.value)}
                   disabled={selectedPreset === 'all'}
-                  className="w-full px-3 py-1.5 bg-[#131316] border border-[#302B25] rounded-lg text-xs font-medium text-[#F5F1E8] focus:outline-none focus:border-[#D4AF72] disabled:bg-[#101013] disabled:text-[#6B665F] disabled:border-[#24211D] disabled:cursor-not-allowed"
+                  className="w-full px-3 py-1.5 bg-[#F7F5F1] border border-[#263238]/[0.10] rounded-lg text-xs font-medium text-[#263238] focus:outline-none focus:border-[#E87935] disabled:bg-[#F7F5F1]/90 disabled:text-[#7B8490] disabled:border-[#24211D] disabled:cursor-not-allowed"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#A6A19A] mb-1">
+                <label className="block text-[11px] font-semibold text-[#5C6672] mb-1">
                   End Date (Inclusive)
                 </label>
                 <input
@@ -475,15 +477,15 @@ export default function ExportPdfModal({
                   value={endDate}
                   onChange={(e) => handleEndDateChange(e.target.value)}
                   disabled={selectedPreset === 'all'}
-                  className="w-full px-3 py-1.5 bg-[#131316] border border-[#302B25] rounded-lg text-xs font-medium text-[#F5F1E8] focus:outline-none focus:border-[#D4AF72] disabled:bg-[#101013] disabled:text-[#6B665F] disabled:border-[#24211D] disabled:cursor-not-allowed"
+                  className="w-full px-3 py-1.5 bg-[#F7F5F1] border border-[#263238]/[0.10] rounded-lg text-xs font-medium text-[#263238] focus:outline-none focus:border-[#E87935] disabled:bg-[#F7F5F1]/90 disabled:text-[#7B8490] disabled:border-[#24211D] disabled:cursor-not-allowed"
                 />
               </div>
             </div>
 
             {/* Date Validation Alert */}
             {dateValidationError && (
-              <div className="p-2.5 bg-[#E05263]/15 border border-[#E05263]/30 text-[#E05263] text-xs font-medium rounded-lg flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-[#E05263] flex-shrink-0" />
+              <div className="p-2.5 bg-[#D94E5A]/15 border border-[#D94E5A]/30 text-[#D94E5A] text-xs font-medium rounded-lg flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-[#D94E5A] flex-shrink-0" />
                 <span>{dateValidationError}</span>
               </div>
             )}
@@ -491,15 +493,15 @@ export default function ExportPdfModal({
 
           {/* Group Filter Selection */}
           <div>
-            <label className="block text-xs font-bold text-[#F5F1E8] uppercase tracking-wider mb-2 flex items-center gap-1.5">
-              <Users className="w-3.5 h-3.5 text-[#D4AF72]" />
+            <label className="block text-xs font-bold text-[#263238] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-[#E87935]" />
               Filter by Expense Group
             </label>
             <div className="relative">
               <select
                 value={selectedGroup}
                 onChange={(e) => setSelectedGroup(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#131316] border border-[#302B25] rounded-xl text-xs font-semibold text-[#F5F1E8] focus:outline-none focus:border-[#D4AF72] cursor-pointer"
+                className="w-full px-3.5 py-2.5 bg-[#F7F5F1] border border-[#263238]/[0.10] rounded-xl text-xs font-semibold text-[#263238] focus:outline-none focus:border-[#E87935] cursor-pointer"
               >
                 <option value="all">All Transactions (Personal & All Groups)</option>
                 <option value="personal">Personal Transactions Only (No Group)</option>
@@ -515,7 +517,7 @@ export default function ExportPdfModal({
               </select>
             </div>
             {activeGroupObj && (
-              <p className="mt-1.5 text-[11px] text-[#D4AF72] font-medium">
+              <p className="mt-1.5 text-[11px] text-[#E87935] font-medium">
                 Export will prominently display group &ldquo;{activeGroupObj.title}&rdquo; in the PDF report header.
               </p>
             )}
@@ -523,17 +525,17 @@ export default function ExportPdfModal({
 
           {/* Include Active Page Filters (if applicable) */}
           {hasPageFilters && (
-            <div className="p-3 bg-[#1E1E23] rounded-xl border border-[#302B25] flex items-start gap-2.5">
+            <div className="p-3 bg-[#F7F5F1] rounded-xl border border-[#263238]/[0.10] flex items-start gap-2.5">
               <input
                 type="checkbox"
                 id="includePageFilters"
                 checked={includePageFilters}
                 onChange={(e) => setIncludePageFilters(e.target.checked)}
-                className="mt-0.5 rounded border-[#302B25] text-[#D4AF72] focus:ring-[#D4AF72] cursor-pointer accent-[#D4AF72]"
+                className="mt-0.5 rounded border-[#263238]/[0.10] text-[#E87935] focus:ring-[#E87935] cursor-pointer accent-[#E87935]"
               />
-              <label htmlFor="includePageFilters" className="text-xs text-[#A6A19A] cursor-pointer">
-                <span className="font-bold text-[#F5F1E8]">Include active table filters: </span>
-                <span className="text-[#A6A19A]">
+              <label htmlFor="includePageFilters" className="text-xs text-[#5C6672] cursor-pointer">
+                <span className="font-bold text-[#263238]">Include active table filters: </span>
+                <span className="text-[#5C6672]">
                   {currentFilterLabel ? `${currentFilterLabel} ` : ''}
                   {filterDetails ? `(${filterDetails})` : ''}
                 </span>
@@ -544,50 +546,50 @@ export default function ExportPdfModal({
           {/* Live Preview Summary (Mathematically identical to exported rows) */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <label className="text-xs font-bold text-[#F5F1E8] uppercase tracking-wider flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-[#D4AF72]" />
+              <label className="text-xs font-bold text-[#263238] uppercase tracking-wider flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-[#E87935]" />
                 Live Statement Preview
               </label>
-              <span className="text-[11px] font-bold text-[#D4AF72]">
+              <span className="text-[11px] font-bold text-[#E87935]">
                 {previewCount} transaction{previewCount === 1 ? '' : 's'} selected
               </span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div className="p-3 rounded-xl bg-[#1E1E23] border border-[#302B25]">
-                <div className="text-[10px] font-bold text-[#A6A19A] uppercase tracking-wider">
+              <div className="p-3 rounded-xl bg-[#F7F5F1] border border-[#263238]/[0.10]">
+                <div className="text-[10px] font-bold text-[#5C6672] uppercase tracking-wider">
                   Records
                 </div>
-                <div className="text-sm sm:text-base font-extrabold text-[#F5F1E8] mt-1">
+                <div className="text-sm sm:text-base font-extrabold text-[#263238] mt-1">
                   {previewCount}
                 </div>
               </div>
 
-              <div className="p-3 rounded-xl bg-[#2EB872]/10 border border-[#2EB872]/30">
-                <div className="text-[10px] font-bold text-[#2EB872] uppercase tracking-wider">
+              <div className="p-3 rounded-xl bg-[#1E8E5A]/10 border border-[#1E8E5A]/30">
+                <div className="text-[10px] font-bold text-[#1E8E5A] uppercase tracking-wider">
                   Total Income
                 </div>
-                <div className="text-sm sm:text-base font-extrabold text-[#2EB872] mt-1">
+                <div className="text-sm sm:text-base font-extrabold text-[#1E8E5A] mt-1">
                   +{formatINR(previewIncome)}
                 </div>
               </div>
 
-              <div className="p-3 rounded-xl bg-[#E05263]/10 border border-[#E05263]/30">
-                <div className="text-[10px] font-bold text-[#E05263] uppercase tracking-wider">
+              <div className="p-3 rounded-xl bg-[#D94E5A]/10 border border-[#D94E5A]/30">
+                <div className="text-[10px] font-bold text-[#D94E5A] uppercase tracking-wider">
                   Total Expenses
                 </div>
-                <div className="text-sm sm:text-base font-extrabold text-[#E05263] mt-1">
+                <div className="text-sm sm:text-base font-extrabold text-[#D94E5A] mt-1">
                   -{formatINR(previewExpense)}
                 </div>
               </div>
 
-              <div className="p-3 rounded-xl bg-[#1E1E23] border border-[#302B25]">
-                <div className="text-[10px] font-bold text-[#A6A19A] uppercase tracking-wider">
+              <div className="p-3 rounded-xl bg-[#F7F5F1] border border-[#263238]/[0.10]">
+                <div className="text-[10px] font-bold text-[#5C6672] uppercase tracking-wider">
                   Net Balance
                 </div>
                 <div
                   className={`text-sm sm:text-base font-extrabold mt-1 ${
-                    previewBalance >= 0 ? 'text-[#2EB872]' : 'text-[#E05263]'
+                    previewBalance >= 0 ? 'text-[#1E8E5A]' : 'text-[#D94E5A]'
                   }`}
                 >
                   {formatINR(previewBalance)}
@@ -604,11 +606,11 @@ export default function ExportPdfModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="px-5 sm:px-6 py-4 bg-[#101013] border-t border-[#302B25] flex items-center justify-end gap-3 flex-shrink-0">
+        <div className="px-5 sm:px-6 py-4 glass-modal-footer flex items-center justify-end gap-3 flex-shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs font-semibold text-[#A6A19A] hover:text-[#F5F1E8] hover:bg-[#1E1E23] rounded-xl transition cursor-pointer"
+            className="px-4 py-2 text-xs font-semibold glass-btn-secondary rounded-xl cursor-pointer"
           >
             Cancel
           </button>
@@ -617,11 +619,11 @@ export default function ExportPdfModal({
             type="button"
             onClick={handleExport}
             disabled={isExporting || Boolean(dateValidationError) || previewCount === 0}
-            className="inline-flex items-center gap-2 px-5 py-2 bg-[#D4AF72] hover:bg-[#E0C28A] active:bg-[#B89455] text-[#0B0B0D] text-xs font-bold rounded-xl shadow-sm transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2 glass-btn-primary text-xs font-bold rounded-xl shadow-sm transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             {isExporting ? (
               <>
-                <div className="w-3.5 h-3.5 border-2 border-[#0B0B0D]/30 border-t-[#0B0B0D] rounded-full animate-spin" />
+                <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                 <span>Generating PDF...</span>
               </>
             ) : (

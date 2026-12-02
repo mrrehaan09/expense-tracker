@@ -65,13 +65,15 @@ export const exportTransactionsPDF = ({
   dateRangeLabel = 'All Time',
   filterDetails = null,
   groupTitle = null,
+  preserveOrder = false,
 }) => {
-  // Sort transactions chronologically (newest first for standard bank/expense ledger)
-  const sortedTransactions = [...transactions].sort((a, b) => {
-    const dateA = new Date(a.date || a.createdAt).getTime();
-    const dateB = new Date(b.date || b.createdAt).getTime();
-    return dateB - dateA;
-  });
+  const sortedTransactions = preserveOrder
+    ? [...transactions]
+    : [...transactions].sort((a, b) => {
+        const dateA = new Date(a.date || a.createdAt).getTime();
+        const dateB = new Date(b.date || b.createdAt).getTime();
+        return dateB - dateA;
+      });
 
   // 1. Calculate metrics strictly from the exported rows so totals match 100%
   let totalIncome = 0;
@@ -284,19 +286,21 @@ export const exportTransactionsPDF = ({
   );
   currentY += 3;
 
-  // Column definitions (Sum = 7 + 20 + 37 + 22 + 15 + 26 + 27 + 28 = 182mm)
+  // Column definitions (Sum = 7 + 19 + 30 + 13 + 22 + 20 + 23 + 22 + 26 = 182mm)
   const ledgerRows = sortedTransactions.map((tx, idx) => {
     const isIncome = tx.type === 'income';
     const sign = isIncome ? '+' : '-';
     const groupName = tx.group?.title || (typeof tx.group === 'string' ? tx.group : 'Personal');
+    const tagsText = Array.isArray(tx.tags) && tx.tags.length > 0 ? tx.tags.join(', ') : '-';
 
     return [
       String(idx + 1),
       formatDatePdf(tx.date || tx.createdAt),
       tx.title || 'Untitled',
-      groupName,
       isIncome ? 'Income' : 'Expense',
       tx.category || 'General',
+      groupName,
+      tagsText,
       tx.paymentMethod || 'Other',
       `${sign}${formatINRPdf(tx.amount)}`,
     ];
@@ -305,13 +309,13 @@ export const exportTransactionsPDF = ({
   autoTable(doc, {
     startY: currentY,
     margin: { top: 22, bottom: 20, left: marginX, right: marginX },
-    head: [['#', 'Date', 'Description / Title', 'Group', 'Type', 'Category', 'Payment Method', 'Amount']],
+    head: [['#', 'Date', 'Title', 'Type', 'Category', 'Group', 'Tags', 'Payment', 'Amount']],
     body: ledgerRows,
     showHead: 'everyPage',
     theme: 'plain',
     styles: {
-      fontSize: 7.2,
-      cellPadding: 2.2,
+      fontSize: 7.0,
+      cellPadding: 2.0,
       textColor: [51, 65, 85],
       lineColor: [226, 232, 240],
       lineWidth: 0.2,
@@ -321,33 +325,34 @@ export const exportTransactionsPDF = ({
       fillColor: [15, 23, 42], // Slate-900
       textColor: [255, 255, 255],
       fontStyle: 'bold',
-      fontSize: 7.5,
+      fontSize: 7.2,
     },
     alternateRowStyles: {
       fillColor: [248, 250, 252], // Slate-50
     },
     columnStyles: {
       0: { cellWidth: 7, halign: 'center' },
-      1: { cellWidth: 20, halign: 'left' },
-      2: { cellWidth: 37, halign: 'left', fontStyle: 'bold' },
-      3: { cellWidth: 22, halign: 'left' },
-      4: { cellWidth: 15, halign: 'center' },
-      5: { cellWidth: 26, halign: 'left' },
-      6: { cellWidth: 27, halign: 'left' },
-      7: { cellWidth: 28, halign: 'right', fontStyle: 'bold' },
+      1: { cellWidth: 19, halign: 'left' },
+      2: { cellWidth: 30, halign: 'left', fontStyle: 'bold' },
+      3: { cellWidth: 13, halign: 'center' },
+      4: { cellWidth: 22, halign: 'left' },
+      5: { cellWidth: 20, halign: 'left' },
+      6: { cellWidth: 23, halign: 'left' },
+      7: { cellWidth: 22, halign: 'left' },
+      8: { cellWidth: 26, halign: 'right', fontStyle: 'bold' },
     },
     didParseCell: (data) => {
       if (data.section === 'body') {
         const rawRow = sortedTransactions[data.row.index];
         const isIncome = rawRow?.type === 'income';
 
-        // Column 4 is 'Type'
-        if (data.column.index === 4) {
+        // Column 3 is 'Type'
+        if (data.column.index === 3) {
           data.cell.styles.textColor = isIncome ? [5, 150, 105] : [225, 29, 72];
           data.cell.styles.fontStyle = 'bold';
         }
-        // Column 7 is 'Amount'
-        if (data.column.index === 7) {
+        // Column 8 is 'Amount'
+        if (data.column.index === 8) {
           data.cell.styles.textColor = isIncome ? [5, 150, 105] : [15, 23, 42];
         }
       }

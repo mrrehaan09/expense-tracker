@@ -2,13 +2,20 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ExpenseProvider } from './context/ExpenseContext';
 import ProtectedRoute from './components/ProtectedRoute';
+import SuperAdminRoute from './components/SuperAdminRoute';
 import AppLayout from './components/AppLayout';
+import SuperAdminLayout from './components/admin/SuperAdminLayout';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
 import TransactionsPage from './pages/TransactionsPage';
 import GroupsPage from './pages/GroupsPage';
 import AnalyticsPage from './pages/AnalyticsPage';
+import SuperAdminDashboardPage from './pages/admin/SuperAdminDashboardPage';
+import SuperAdminUsersPage from './pages/admin/SuperAdminUsersPage';
+import SuperAdminUserDossierPage from './pages/admin/SuperAdminUserDossierPage';
+import SuperAdminFeedbackPage from './pages/admin/SuperAdminFeedbackPage';
+import SuperAdminAuditLogsPage from './pages/admin/SuperAdminAuditLogsPage';
 
 export default function App() {
   return (
@@ -33,6 +40,22 @@ export default function App() {
             <Route path="/transactions" element={<TransactionsPage />} />
             <Route path="/groups" element={<GroupsPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
+          </Route>
+
+          {/* Protected Super Admin Console Routes */}
+          <Route
+            path="/admin"
+            element={
+              <SuperAdminRoute>
+                <SuperAdminLayout />
+              </SuperAdminRoute>
+            }
+          >
+            <Route index element={<SuperAdminDashboardPage />} />
+            <Route path="users" element={<SuperAdminUsersPage />} />
+            <Route path="users/:id" element={<SuperAdminUserDossierPage />} />
+            <Route path="feedback" element={<SuperAdminFeedbackPage />} />
+            <Route path="audit-logs" element={<SuperAdminAuditLogsPage />} />
           </Route>
 
           {/* Fallback Redirect */}

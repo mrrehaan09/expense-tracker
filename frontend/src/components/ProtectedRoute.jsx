@@ -6,10 +6,12 @@ export default function ProtectedRoute({ children }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0B0B0D]">
+      <div className="min-h-screen flex items-center justify-center liquid-canvas">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-6 h-6 border-2 border-[#D4AF72]/30 border-t-[#D4AF72] rounded-full animate-spin" />
-          <span className="text-[#A6A19A] text-xs font-medium tracking-wide">Syncing FinTrack…</span>
+          <div className="w-6 h-6 border-2 border-[#F2A65A]/30 border-t-[#E87935] rounded-full animate-spin" />
+          <span className="text-[#5C6672] text-xs font-medium tracking-wide">
+            Syncing FinTrack…
+          </span>
         </div>
       </div>
     );

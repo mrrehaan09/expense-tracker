@@ -250,23 +250,23 @@ export default function RecentTransactions({
   }, [filtered]);
 
   return (
-    <div className="bg-[#17171B] rounded-xl sm:rounded-2xl border border-[#302B25] p-3.5 sm:p-6 shadow-sm minimal-card space-y-3.5 sm:space-y-5">
+    <div className="glass-primary rounded-xl sm:rounded-2xl p-3.5 sm:p-6 shadow-sm minimal-card space-y-3.5 sm:space-y-5">
       {/* ── Header Row ──────────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-[#D4AF72]/15 text-[#D4AF72] flex items-center justify-center border border-[#D4AF72]/30 shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-[#FFF4EA] text-[#E87935] flex items-center justify-center border border-[#F2A65A]/40 shrink-0">
             <Receipt className="w-4 h-4" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-sm sm:text-base font-bold text-[#F5F1E8] tracking-tight">
+              <h2 className="text-sm sm:text-base font-bold text-[#263238] tracking-tight">
                 Recent Transactions
               </h2>
-              <span className="text-[10px] sm:text-[11px] font-semibold bg-[#1E1E23] text-[#A6A19A] border border-[#302B25] px-2 py-0.5 rounded-full shrink-0">
+              <span className="text-[10px] sm:text-[11px] font-semibold bg-[#F7F5F1] text-[#5C6672] border border-[#263238]/[0.10] px-2 py-0.5 rounded-full shrink-0">
                 {filtered.length} of {transactions.length} records
               </span>
             </div>
-            <p className="text-[11px] sm:text-xs text-[#A6A19A] truncate">
+            <p className="text-[11px] sm:text-xs text-[#5C6672] truncate">
               Live ledger with category and payment channel tracking
             </p>
           </div>
@@ -280,20 +280,20 @@ export default function RecentTransactions({
             onClick={() => setIsExportModalOpen(true)}
             disabled={transactions.length === 0}
             title="Export complete or filtered transaction history as PDF"
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#1E1E23] hover:bg-[#25252B] active:bg-[#1E1E23] text-[#F5F1E8] text-xs font-semibold rounded-xl transition cursor-pointer border border-[#302B25] hover:border-[#D4AF72]/40 disabled:opacity-40 shrink-0 whitespace-nowrap shadow-xs"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#F7F5F1] hover:bg-[#EFECE6] active:bg-[#F7F5F1] text-[#263238] text-xs font-semibold rounded-xl transition cursor-pointer border border-[#263238]/[0.10] hover:border-[#F2A65A]/50 disabled:opacity-40 shrink-0 whitespace-nowrap shadow-xs"
           >
-            <FileDown className="w-3.5 h-3.5 text-[#D4AF72] shrink-0" />
+            <FileDown className="w-3.5 h-3.5 text-[#E87935] shrink-0" />
             <span>Export PDF</span>
           </button>
 
           {/* Type Filter Buttons */}
-          <div className="inline-flex items-center bg-[#131316] p-1 rounded-xl text-xs font-semibold border border-[#302B25] shrink-0">
+          <div className="inline-flex items-center bg-[#F7F5F1] p-1 rounded-xl text-xs font-semibold border border-[#263238]/[0.10] shrink-0">
             <button
               onClick={() => setFilterType('all')}
               className={`px-2.5 sm:px-3 py-1 rounded-lg transition-all cursor-pointer ${
                 filterType === 'all'
-                  ? 'bg-[#1E1E23] text-[#F5F1E8] border border-[#302B25] shadow-xs'
-                  : 'text-[#A6A19A] hover:text-[#F5F1E8]'
+                  ? 'bg-[#F7F5F1] text-[#263238] border border-[#263238]/[0.10] shadow-xs'
+                  : 'text-[#5C6672] hover:text-[#263238]'
               }`}
             >
               All
@@ -302,8 +302,8 @@ export default function RecentTransactions({
               onClick={() => setFilterType('income')}
               className={`px-2.5 sm:px-3 py-1 rounded-lg transition-all cursor-pointer ${
                 filterType === 'income'
-                  ? 'bg-[#2EB872]/15 text-[#2EB872] border border-[#2EB872]/30 shadow-xs'
-                  : 'text-[#A6A19A] hover:text-[#2EB872]'
+                  ? 'bg-[#1E8E5A]/15 text-[#1E8E5A] border border-[#1E8E5A]/30 shadow-xs'
+                  : 'text-[#5C6672] hover:text-[#1E8E5A]'
               }`}
             >
               In (+)
@@ -312,8 +312,8 @@ export default function RecentTransactions({
               onClick={() => setFilterType('expense')}
               className={`px-2.5 sm:px-3 py-1 rounded-lg transition-all cursor-pointer ${
                 filterType === 'expense'
-                  ? 'bg-[#E05263]/15 text-[#E05263] border border-[#E05263]/30 shadow-xs'
-                  : 'text-[#A6A19A] hover:text-[#E05263]'
+                  ? 'bg-[#D94E5A]/15 text-[#D94E5A] border border-[#D94E5A]/30 shadow-xs'
+                  : 'text-[#5C6672] hover:text-[#D94E5A]'
               }`}
             >
               Out (-)
@@ -323,9 +323,9 @@ export default function RecentTransactions({
       </div>
 
       {/* ── Date Filter Preset Tabs (Smooth horizontal scrolling on mobile) ── */}
-      <div className="flex items-center gap-1.5 p-1 bg-[#131316] rounded-xl border border-[#302B25] text-xs font-medium overflow-x-auto no-scrollbar scroll-smooth">
-        <span className="pl-2 pr-1 text-[#A6A19A] font-bold flex items-center gap-1 text-[10px] sm:text-[11px] uppercase tracking-wider shrink-0">
-          <Clock className="w-3 h-3 text-[#D4AF72]" />
+      <div className="flex items-center gap-1.5 p-1 bg-[#F7F5F1] rounded-xl border border-[#263238]/[0.10] text-xs font-medium overflow-x-auto no-scrollbar scroll-smooth">
+        <span className="pl-2 pr-1 text-[#5C6672] font-bold flex items-center gap-1 text-[10px] sm:text-[11px] uppercase tracking-wider shrink-0">
+          <Clock className="w-3 h-3 text-[#E87935]" />
           Period:
         </span>
         {[
@@ -341,8 +341,8 @@ export default function RecentTransactions({
             onClick={() => setDateFilter(item.id)}
             className={`px-2.5 sm:px-3 py-1 rounded-lg transition-all text-xs font-semibold cursor-pointer shrink-0 whitespace-nowrap ${
               dateFilter === item.id
-                ? 'bg-[#D4AF72]/15 text-[#D4AF72] border border-[#D4AF72]/30 font-bold shadow-xs'
-                : 'text-[#A6A19A] hover:text-[#F5F1E8] hover:bg-[#1E1E23] border border-transparent'
+                ? 'bg-[#FFF4EA] text-[#E87935] border border-[#F2A65A]/40 font-bold shadow-xs'
+                : 'text-[#5C6672] hover:text-[#263238] hover:bg-[#F7F5F1] border border-transparent'
             }`}
           >
             {item.label}
@@ -352,10 +352,10 @@ export default function RecentTransactions({
 
       {/* ── Custom Date Pickers (Shown if Custom Range selected) ── */}
       {dateFilter === 'custom' && (
-        <div className="p-3 bg-[#131316] rounded-xl border border-[#302B25] flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 text-xs animate-fade-in">
+        <div className="p-3 bg-[#F7F5F1] rounded-xl border border-[#263238]/[0.10] flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 text-xs animate-fade-in">
           <div className="flex items-center justify-between sm:justify-start gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#F5F1E8]">
-              <CalendarRange className="w-4 h-4 text-[#D4AF72] shrink-0" />
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#263238]">
+              <CalendarRange className="w-4 h-4 text-[#E87935] shrink-0" />
               <span>Date Range:</span>
             </div>
             {(customStartDate || customEndDate) && (
@@ -364,7 +364,7 @@ export default function RecentTransactions({
                   setCustomStartDate('');
                   setCustomEndDate('');
                 }}
-                className="sm:hidden text-[11px] font-bold text-[#E05263] hover:underline flex items-center gap-1 cursor-pointer"
+                className="sm:hidden text-[11px] font-bold text-[#D94E5A] hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <X className="w-3 h-3" /> Clear
               </button>
@@ -373,21 +373,21 @@ export default function RecentTransactions({
 
           <div className="grid grid-cols-1 xs:grid-cols-2 sm:flex sm:items-center gap-2 flex-1">
             <div className="flex items-center gap-1.5">
-              <label className="text-[#A6A19A] font-medium text-[11px] sm:text-xs shrink-0 w-10 sm:w-auto">From:</label>
+              <label className="text-[#5C6672] font-medium text-[11px] sm:text-xs shrink-0 w-10 sm:w-auto">From:</label>
               <input
                 type="date"
                 value={customStartDate}
                 onChange={(e) => setCustomStartDate(e.target.value)}
-                className="w-full sm:w-auto px-2.5 py-1.5 bg-[#1E1E23] border border-[#302B25] rounded-lg text-[#F5F1E8] text-xs font-medium focus:border-[#D4AF72] focus:ring-1 focus:ring-[#D4AF72]/30 outline-none"
+                className="w-full sm:w-auto px-2.5 py-1.5 bg-[#F7F5F1] border border-[#263238]/[0.10] rounded-lg text-[#263238] text-xs font-medium focus:border-[#E87935] focus:ring-1 focus:ring-[#F2A65A]/25 outline-none"
               />
             </div>
             <div className="flex items-center gap-1.5">
-              <label className="text-[#A6A19A] font-medium text-[11px] sm:text-xs shrink-0 w-10 sm:w-auto">To:</label>
+              <label className="text-[#5C6672] font-medium text-[11px] sm:text-xs shrink-0 w-10 sm:w-auto">To:</label>
               <input
                 type="date"
                 value={customEndDate}
                 onChange={(e) => setCustomEndDate(e.target.value)}
-                className="w-full sm:w-auto px-2.5 py-1.5 bg-[#1E1E23] border border-[#302B25] rounded-lg text-[#F5F1E8] text-xs font-medium focus:border-[#D4AF72] focus:ring-1 focus:ring-[#D4AF72]/30 outline-none"
+                className="w-full sm:w-auto px-2.5 py-1.5 bg-[#F7F5F1] border border-[#263238]/[0.10] rounded-lg text-[#263238] text-xs font-medium focus:border-[#E87935] focus:ring-1 focus:ring-[#F2A65A]/25 outline-none"
               />
             </div>
           </div>
@@ -398,7 +398,7 @@ export default function RecentTransactions({
                 setCustomStartDate('');
                 setCustomEndDate('');
               }}
-              className="hidden sm:inline-flex text-[11px] font-bold text-[#E05263] hover:underline items-center gap-1 cursor-pointer shrink-0"
+              className="hidden sm:inline-flex text-[11px] font-bold text-[#D94E5A] hover:underline items-center gap-1 cursor-pointer shrink-0"
             >
               <X className="w-3 h-3" /> Clear Range
             </button>
@@ -410,13 +410,13 @@ export default function RecentTransactions({
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-2.5 pt-0.5">
         {/* Search Box */}
         <div className="sm:col-span-6 lg:col-span-6 relative">
-          <Search className="w-4 h-4 text-[#6B665F] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#7B8490] absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             placeholder="Search title, category, payment method or note..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3.5 py-2 text-xs bg-[#131316] border border-[#302B25] rounded-xl focus:bg-[#17171B] focus:outline-none focus:border-[#D4AF72]/60 focus:ring-1 focus:ring-[#D4AF72]/30 transition text-[#F5F1E8] placeholder:text-[#6B665F] font-medium"
+            className="w-full pl-9 pr-3.5 py-2 text-xs bg-[#F7F5F1] border border-[#263238]/[0.10] rounded-xl focus:bg-white focus:outline-none focus:border-[#E87935]/60 focus:ring-1 focus:ring-[#F2A65A]/25 transition text-[#263238] placeholder:text-[#7B8490] font-medium"
           />
         </div>
 
@@ -427,11 +427,11 @@ export default function RecentTransactions({
             <select
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
-              className="w-full px-2.5 sm:px-3 py-2 text-xs bg-[#131316] border border-[#302B25] rounded-xl focus:bg-[#17171B] focus:outline-none focus:border-[#D4AF72]/60 focus:ring-1 focus:ring-[#D4AF72]/30 transition text-[#F5F1E8] font-medium cursor-pointer truncate"
+              className="w-full px-2.5 sm:px-3 py-2 text-xs bg-[#F7F5F1] border border-[#263238]/[0.10] rounded-xl focus:bg-white focus:outline-none focus:border-[#E87935]/60 focus:ring-1 focus:ring-[#F2A65A]/25 transition text-[#263238] font-medium cursor-pointer truncate"
             >
               <option value="all">All Categories</option>
               {allCategories.map((cat) => (
-                <option key={cat} value={cat} className="bg-[#17171B] text-[#F5F1E8]">
+                <option key={cat} value={cat} className="bg-white text-[#263238]">
                   {cat}
                 </option>
               ))}
@@ -443,11 +443,11 @@ export default function RecentTransactions({
             <select
               value={selectedPaymentMethod}
               onChange={(e) => setSelectedPaymentMethod(e.target.value)}
-              className="w-full px-2.5 sm:px-3 py-2 text-xs bg-[#131316] border border-[#302B25] rounded-xl focus:bg-[#17171B] focus:outline-none focus:border-[#D4AF72]/60 focus:ring-1 focus:ring-[#D4AF72]/30 transition text-[#F5F1E8] font-medium cursor-pointer truncate"
+              className="w-full px-2.5 sm:px-3 py-2 text-xs bg-[#F7F5F1] border border-[#263238]/[0.10] rounded-xl focus:bg-white focus:outline-none focus:border-[#E87935]/60 focus:ring-1 focus:ring-[#F2A65A]/25 transition text-[#263238] font-medium cursor-pointer truncate"
             >
               <option value="all">All Channels</option>
               {PAYMENT_METHODS.map((method) => (
-                <option key={method} value={method} className="bg-[#17171B] text-[#F5F1E8]">
+                <option key={method} value={method} className="bg-white text-[#263238]">
                   {method}
                 </option>
               ))}
@@ -456,7 +456,7 @@ export default function RecentTransactions({
             {hasActiveFilters && (
               <button
                 onClick={clearFilters}
-                className="py-2 px-2 text-[11px] font-bold text-[#D4AF72] bg-[#D4AF72]/10 hover:bg-[#D4AF72]/20 border border-[#D4AF72]/25 rounded-xl transition-colors text-center cursor-pointer whitespace-nowrap shrink-0"
+                className="py-2 px-2 text-[11px] font-bold text-[#E87935] bg-[#FFF4EA] hover:bg-[#FFEAD6] border border-[#F2A65A]/35 rounded-xl transition-colors text-center cursor-pointer whitespace-nowrap shrink-0"
                 title="Clear all filters"
               >
                 Reset
@@ -469,14 +469,14 @@ export default function RecentTransactions({
       {/* ── Transaction List (Grouped by Date) ────────────────────── */}
       <div className="space-y-4 pt-1">
         {groupedTransactions.length === 0 ? (
-          <div className="text-center py-10 sm:py-12 px-4 border border-dashed border-[#302B25] rounded-xl sm:rounded-2xl bg-[#131316]/50">
-            <div className="w-10 h-10 rounded-xl bg-[#1E1E23] text-[#A6A19A] border border-[#302B25] flex items-center justify-center mx-auto mb-3">
-              <Receipt className="w-5 h-5 text-[#D4AF72]" />
+          <div className="text-center py-10 sm:py-12 px-4 border border-dashed border-[#263238]/[0.10] rounded-xl sm:rounded-2xl bg-[#F7F5F1]/70">
+            <div className="w-10 h-10 rounded-xl bg-[#F7F5F1] text-[#5C6672] border border-[#263238]/[0.10] flex items-center justify-center mx-auto mb-3">
+              <Receipt className="w-5 h-5 text-[#E87935]" />
             </div>
-            <h3 className="text-sm font-bold text-[#F5F1E8]">
+            <h3 className="text-sm font-bold text-[#263238]">
               No transactions match your criteria
             </h3>
-            <p className="text-xs text-[#A6A19A] mt-1 max-w-sm mx-auto">
+            <p className="text-xs text-[#5C6672] mt-1 max-w-sm mx-auto">
               {hasActiveFilters
                 ? 'Try adjusting your period, category, or payment filters to view other transactions.'
                 : 'Click "Add Transaction" above to record your first entry.'}
@@ -484,7 +484,7 @@ export default function RecentTransactions({
             {hasActiveFilters && (
               <button
                 onClick={clearFilters}
-                className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#D4AF72] bg-[#D4AF72]/10 hover:bg-[#D4AF72]/20 border border-[#D4AF72]/25 rounded-xl transition cursor-pointer"
+                className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#E87935] bg-[#FFF4EA] hover:bg-[#FFEAD6] border border-[#F2A65A]/35 rounded-xl transition cursor-pointer"
               >
                 Clear All Filters
               </button>
@@ -500,22 +500,22 @@ export default function RecentTransactions({
               {groupedTransactions.map((group) => (
                 <div key={`m-group-${group.dateKey}`} className="space-y-2">
                   {/* Date Subheader Banner */}
-                  <div className="flex items-center justify-between px-3 py-1.5 bg-[#131316] rounded-xl border border-[#302B25] text-[11px] font-bold">
-                    <div className="flex items-center gap-1.5 text-[#F5F1E8] min-w-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF72] shrink-0" />
+                  <div className="flex items-center justify-between px-3 py-1.5 bg-[#F7F5F1] rounded-xl border border-[#263238]/[0.10] text-[11px] font-bold">
+                    <div className="flex items-center gap-1.5 text-[#263238] min-w-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#E87935] shrink-0" />
                       <span className="truncate">{group.label}</span>
-                      <span className="text-[#6B665F] font-normal shrink-0">
+                      <span className="text-[#7B8490] font-normal shrink-0">
                         ({group.fullDate.toLocaleDateString('en-IN', { weekday: 'short' })})
                       </span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       {group.dayTotalIncome > 0 && (
-                        <span className="text-[#2EB872] font-sans">
+                        <span className="text-[#1E8E5A] font-sans">
                           +{formatINR(group.dayTotalIncome)}
                         </span>
                       )}
                       {group.dayTotalExpense > 0 && (
-                        <span className="text-[#E05263] font-sans">
+                        <span className="text-[#D94E5A] font-sans">
                           -{formatINR(group.dayTotalExpense)}
                         </span>
                       )}
@@ -531,7 +531,7 @@ export default function RecentTransactions({
                       return (
                         <div
                           key={`m-recent-card-${tx._id}`}
-                          className="p-3 bg-[#131316] rounded-xl border border-[#302B25] hover:border-[#D4AF72]/30 transition space-y-2"
+                          className="p-3 bg-[#F7F5F1] rounded-xl border border-[#263238]/[0.10] hover:border-[#F2A65A]/40 transition space-y-2"
                         >
                           {/* Card Top: Icon, Title & Amount */}
                           <div className="flex items-start justify-between gap-2.5">
@@ -539,8 +539,8 @@ export default function RecentTransactions({
                               <div
                                 className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border mt-0.5 ${
                                   isIncome
-                                    ? 'bg-[#2EB872]/10 text-[#2EB872] border-[#2EB872]/25'
-                                    : 'bg-[#E05263]/10 text-[#E05263] border-[#E05263]/25'
+                                    ? 'bg-[#1E8E5A]/10 text-[#1E8E5A] border-[#1E8E5A]/25'
+                                    : 'bg-[#D94E5A]/10 text-[#D94E5A] border-[#D94E5A]/25'
                                 }`}
                               >
                                 {isIncome ? (
@@ -550,11 +550,11 @@ export default function RecentTransactions({
                                 )}
                               </div>
                               <div className="min-w-0 flex-1">
-                                <p className="font-bold text-[#F5F1E8] text-xs leading-snug break-words">
+                                <p className="font-bold text-[#263238] text-xs leading-snug break-words">
                                   {tx.title}
                                 </p>
                                 {tx.note && (
-                                  <p className="text-[11px] text-[#A6A19A] mt-0.5 break-words line-clamp-2">
+                                  <p className="text-[11px] text-[#5C6672] mt-0.5 break-words line-clamp-2">
                                     {tx.note}
                                   </p>
                                 )}
@@ -564,7 +564,7 @@ export default function RecentTransactions({
                             <div className="text-right shrink-0">
                               <span
                                 className={`font-black text-xs sm:text-sm font-sans tracking-tight block ${
-                                  isIncome ? 'text-[#2EB872]' : 'text-[#F5F1E8]'
+                                  isIncome ? 'text-[#1E8E5A]' : 'text-[#263238]'
                                 }`}
                               >
                                 {isIncome ? '+' : '-'}
@@ -574,16 +574,16 @@ export default function RecentTransactions({
                           </div>
 
                           {/* Card Bottom: Badges & Delete */}
-                          <div className="flex items-center justify-between pt-1.5 border-t border-[#302B25]/50 gap-2">
+                          <div className="flex items-center justify-between pt-1.5 border-t border-[#263238]/[0.10]/50 gap-2">
                             <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
                               {/* Group Badge (if available) */}
                               {tx.group && (
                                 <span
                                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-bold border shrink-0"
                                   style={{
-                                    backgroundColor: tx.group.color ? `${tx.group.color}15` : '#D4AF7215',
-                                    color: tx.group.color || '#D4AF72',
-                                    borderColor: tx.group.color ? `${tx.group.color}35` : '#D4AF7235',
+                                    backgroundColor: tx.group.color ? `${tx.group.color}15` : '#E8793515',
+                                    color: tx.group.color || '#E87935',
+                                    borderColor: tx.group.color ? `${tx.group.color}35` : '#E8793535',
                                   }}
                                 >
                                   <Users className="w-2.5 h-2.5 shrink-0" />
@@ -592,8 +592,8 @@ export default function RecentTransactions({
                               )}
 
                               {/* Category Badge */}
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1E1E23] text-[#F5F1E8] border border-[#302B25] font-medium shrink-0">
-                                <Tag className="w-2.5 h-2.5 text-[#D4AF72] shrink-0" />
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#F7F5F1] text-[#263238] border border-[#263238]/[0.10] font-medium shrink-0">
+                                <Tag className="w-2.5 h-2.5 text-[#E87935] shrink-0" />
                                 <span className="truncate max-w-[95px]">{tx.category || 'General'}</span>
                               </span>
 
@@ -612,7 +612,7 @@ export default function RecentTransactions({
                                 type="button"
                                 onClick={() => onDeleteTransaction(tx._id)}
                                 disabled={isDeletingId === tx._id}
-                                className="p-1.5 text-[#6B665F] hover:text-[#E05263] hover:bg-[#E05263]/10 rounded-lg transition-colors border border-transparent hover:border-[#E05263]/25 disabled:opacity-40 cursor-pointer shrink-0"
+                                className="p-1.5 text-[#7B8490] hover:text-[#D94E5A] hover:bg-[#D94E5A]/10 rounded-lg transition-colors border border-transparent hover:border-[#D94E5A]/25 disabled:opacity-40 cursor-pointer shrink-0"
                                 title="Delete transaction"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -631,10 +631,10 @@ export default function RecentTransactions({
                 DESKTOP TABLE VIEW (Visible on screens >= md)
                 High density tabular layout preserved
                 ───────────────────────────────────────────────────────────── */}
-            <div className="hidden md:block overflow-x-auto rounded-xl border border-[#302B25]">
+            <div className="hidden md:block overflow-x-auto rounded-xl border border-[#263238]/[0.10]">
               <table className="w-full text-left border-collapse min-w-[560px]">
                 <thead>
-                  <tr className="bg-[#131316] text-[#A6A19A] border-b border-[#302B25] text-[11px] font-bold uppercase tracking-wider">
+                  <tr className="bg-[#F7F5F1] text-[#5C6672] border-b border-[#263238]/[0.10] text-[11px] font-bold uppercase tracking-wider">
                     <th className="py-3 px-4">Transaction</th>
                     <th className="py-3 px-4">Category</th>
                     <th className="py-3 px-4">Payment Method</th>
@@ -642,27 +642,27 @@ export default function RecentTransactions({
                     <th className="py-3 px-3 text-center w-12">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#302B25]/60 text-xs">
+                <tbody className="divide-y divide-[#263238]/[0.08]/60 text-xs">
                   {groupedTransactions.map((group) => (
                     <tr key={`group-${group.dateKey}`} className="contents">
                       {/* Date Subheader Row */}
-                      <td colSpan={5} className="bg-[#131316]/90 px-4 py-2 border-y border-[#302B25]">
-                        <div className="flex items-center justify-between text-[11px] font-bold text-[#A6A19A]">
-                          <span className="flex items-center gap-1.5 text-[#F5F1E8]">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF72]" />
+                      <td colSpan={5} className="bg-[#F7F5F1]/90 px-4 py-2 border-y border-[#263238]/[0.10]">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-[#5C6672]">
+                          <span className="flex items-center gap-1.5 text-[#263238]">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#E87935]" />
                             <span>{group.label}</span>
-                            <span className="text-[#6B665F] font-normal">
+                            <span className="text-[#7B8490] font-normal">
                               ({group.fullDate.toLocaleDateString('en-IN', { weekday: 'short' })})
                             </span>
                           </span>
                           <div className="flex items-center gap-3">
                             {group.dayTotalIncome > 0 && (
-                              <span className="text-[#2EB872]">
+                              <span className="text-[#1E8E5A]">
                                 +{formatINR(group.dayTotalIncome)}
                               </span>
                             )}
                             {group.dayTotalExpense > 0 && (
-                              <span className="text-[#E05263]">
+                              <span className="text-[#D94E5A]">
                                 -{formatINR(group.dayTotalExpense)}
                               </span>
                             )}
@@ -678,7 +678,7 @@ export default function RecentTransactions({
                         return (
                           <tr
                             key={tx._id}
-                            className="hover:bg-[#1E1E23]/60 transition-colors group"
+                            className="hover:bg-[#F7F5F1]/80 transition-colors group"
                           >
                             {/* Title & Group */}
                             <td className="py-3.5 px-4">
@@ -686,8 +686,8 @@ export default function RecentTransactions({
                                 <div
                                   className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
                                     isIncome
-                                      ? 'bg-[#2EB872]/10 text-[#2EB872] border-[#2EB872]/25'
-                                      : 'bg-[#E05263]/10 text-[#E05263] border-[#E05263]/25'
+                                      ? 'bg-[#1E8E5A]/10 text-[#1E8E5A] border-[#1E8E5A]/25'
+                                      : 'bg-[#D94E5A]/10 text-[#D94E5A] border-[#D94E5A]/25'
                                   }`}
                                 >
                                   {isIncome ? (
@@ -697,12 +697,12 @@ export default function RecentTransactions({
                                   )}
                                 </div>
                                 <div className="min-w-0">
-                                  <p className="font-bold text-[#F5F1E8] truncate text-xs sm:text-sm">
+                                  <p className="font-bold text-[#263238] truncate text-xs sm:text-sm">
                                     {tx.title}
                                   </p>
                                   <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                                     {tx.note && (
-                                      <span className="text-[11px] text-[#A6A19A] truncate max-w-[200px]">
+                                      <span className="text-[11px] text-[#5C6672] truncate max-w-[200px]">
                                         {tx.note}
                                       </span>
                                     )}
@@ -710,9 +710,9 @@ export default function RecentTransactions({
                                       <span
                                         className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.2 rounded border"
                                         style={{
-                                          backgroundColor: tx.group.color ? `${tx.group.color}15` : '#D4AF7215',
-                                          color: tx.group.color || '#D4AF72',
-                                          borderColor: tx.group.color ? `${tx.group.color}35` : '#D4AF7235',
+                                          backgroundColor: tx.group.color ? `${tx.group.color}15` : '#E8793515',
+                                          color: tx.group.color || '#E87935',
+                                          borderColor: tx.group.color ? `${tx.group.color}35` : '#E8793535',
                                         }}
                                       >
                                         <Users className="w-2.5 h-2.5" />
@@ -726,8 +726,8 @@ export default function RecentTransactions({
 
                             {/* Category */}
                             <td className="py-3.5 px-4">
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1E1E23] text-[#F5F1E8] border border-[#302B25] text-xs font-medium">
-                                <Tag className="w-3 h-3 text-[#D4AF72]" />
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F7F5F1] text-[#263238] border border-[#263238]/[0.10] text-xs font-medium">
+                                <Tag className="w-3 h-3 text-[#E87935]" />
                                 {tx.category || 'General'}
                               </span>
                             </td>
@@ -746,7 +746,7 @@ export default function RecentTransactions({
                             <td className="py-3.5 px-4 text-right">
                               <span
                                 className={`text-xs sm:text-sm font-black font-sans tracking-tight ${
-                                  isIncome ? 'text-[#2EB872]' : 'text-[#F5F1E8]'
+                                  isIncome ? 'text-[#1E8E5A]' : 'text-[#263238]'
                                 }`}
                               >
                                 {isIncome ? '+' : '-'}
@@ -760,7 +760,7 @@ export default function RecentTransactions({
                                 onClick={() => onDeleteTransaction && onDeleteTransaction(tx._id)}
                                 disabled={isDeletingId === tx._id}
                                 title="Delete transaction"
-                                className="p-1.5 text-[#6B665F] hover:text-[#E05263] hover:bg-[#E05263]/10 rounded-lg transition-colors border border-transparent hover:border-[#E05263]/25 disabled:opacity-40 cursor-pointer"
+                                className="p-1.5 text-[#7B8490] hover:text-[#D94E5A] hover:bg-[#D94E5A]/10 rounded-lg transition-colors border border-transparent hover:border-[#D94E5A]/25 disabled:opacity-40 cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>

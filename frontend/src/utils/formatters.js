@@ -12,6 +12,18 @@ export const formatINR = (amount = 0) => {
   }).format(num);
 };
 
+export const formatAdminDate = (value, withTime = false) => {
+  if (!value) return 'Never';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}),
+  }).format(date);
+};
+
 /**
  * Compact Indian currency formatting for charts/axes
  * Example: 150000 -> "₹1.5L", 25000 -> "₹25k"
@@ -31,32 +43,32 @@ export const formatCompactINR = (amount = 0) => {
 };
 
 /**
- * Obsidian Gold Theme: Payment method badge styling
- * Provides refined dark elevated surface pills with subtle accent borders
+ * Light Glassmorphism Theme: Payment method badge styling
+ * Provides refined translucent light pills with subtle semantic borders
  */
 export const getPaymentBadge = (method = 'Other') => {
   if (method.includes('PhonePe')) {
-    return 'bg-[rgba(124,58,237,0.12)] text-[#C4B5FD] border-[rgba(124,58,237,0.30)]';
+    return 'bg-[#F5F3FF] text-[#6D28D9] border-[#DDD6FE]';
   }
   if (method.includes('Paytm')) {
-    return 'bg-[rgba(2,132,199,0.12)] text-[#7DD3FC] border-[rgba(2,132,199,0.30)]';
+    return 'bg-[#F0F9FF] text-[#0369A1] border-[#BAE6FD]';
   }
   if (method.includes('Google Pay')) {
-    return 'bg-[rgba(59,130,246,0.12)] text-[#93C5FD] border-[rgba(59,130,246,0.30)]';
+    return 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]';
   }
   if (method.includes('UPI')) {
-    return 'bg-[rgba(99,102,241,0.12)] text-[#A5B4FC] border-[rgba(99,102,241,0.30)]';
+    return 'bg-[#EEF2FF] text-[#4338CA] border-[#C7D2FE]';
   }
   if (method === 'Cash') {
-    return 'bg-[rgba(46,184,114,0.12)] text-[#2EB872] border-[rgba(46,184,114,0.30)]';
+    return 'bg-[#ECFDF5] text-[#1E8E5A] border-[#A7F3D0]';
   }
   if (method.includes('Card')) {
-    return 'bg-[rgba(212,175,114,0.12)] text-[#D4AF72] border-[rgba(212,175,114,0.30)]';
+    return 'bg-[#FFF5EB] text-[#C85D1A] border-[#F2A65A]/40';
   }
   if (method.includes('Bank') || method.includes('Net Banking')) {
-    return 'bg-[rgba(13,148,136,0.12)] text-[#5EEAD4] border-[rgba(13,148,136,0.30)]';
+    return 'bg-[#F0FDFA] text-[#0F766E] border-[#99F6E4]';
   }
-  return 'bg-[#1E1E23] text-[#A6A19A] border-[#302B25]';
+  return 'bg-[#F1EEE8] text-[#5C6672] border-[#263238]/10';
 };
 
 export const EXPENSE_CATEGORIES = [

@@ -1,6 +1,7 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useExpenses } from '../context/ExpenseContext';
-import ExportPdfModal from '../components/ExportPdfModal';
+import api from '../api/axiosInstance';
 import { TableRowSkeleton } from '../components/LoadingSkeleton';
 import {
   ArrowUpRight,
@@ -13,12 +14,23 @@ import {
   SlidersHorizontal,
   Receipt,
   X,
-  Clock,
   FileDown,
+  FileSpreadsheet,
   Plus,
   Users,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  AlertCircle,
+  RotateCw,
+  Pencil,
+  Eye,
+  ArrowUpDown,
+  IndianRupee,
+  TrendingUp,
+  TrendingDown,
+  Wallet,
+  Hash,
 } from 'lucide-react';
 import {
   formatINR,
@@ -27,311 +39,402 @@ import {
   INCOME_CATEGORIES,
   getPaymentBadge,
 } from '../utils/formatters';
-
-const isSameDay = (d1, d2) =>
-  d1.getFullYear() === d2.getFullYear() &&
-  d1.getMonth() === d2.getMonth() &&
-  d1.getDate() === d2.getDate();
-
-const getStartOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
-const getEndOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+import {
+  DATE_PRESETS,
+  SUGGESTED_TAGS,
+  createEmptyExplorerFilters,
+  validateExplorerFilters,
+  countActiveExplorerFilters,
+  areExplorerFiltersEqual,
+  getExplorerPresetRange,
+  downloadTransactionsCsv,
+} from '../utils/explorerHelpers';
+import { exportTransactionsPDF } from '../utils/pdfExport';
 
 const PAGE_SIZE = 15;
 
 export default function TransactionsPage() {
   const {
     user,
-    loading,
-    transactions,
+    loading: contextLoading,
+    error: contextError,
+    fetchExpenses,
+    transactions: contextTransactions,
     groups,
     deleteTransaction,
     updateTransactionGroup,
-    setIsModalOpen,
+    openCreateTransactionModal,
+    openEditTransactionModal,
   } = useExpenses();
 
+  // Explorer results & summary from backend
+  const [explorerRows, setExplorerRows] = useState([]);
+  const [explorerSummary, setExplorerSummary] = useState({
+    totalIncome: 0,
+    totalExpense: 0,
+    netBalance: 0,
+    transactionCount: 0,
+  });
+  const [pagination, setPagination] = useState({
+    page: 1,
+    limit: PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+  });
+  const [availableTags, setAvailableTags] = useState([]);
+  const [explorerLoading, setExplorerLoading] = useState(true);
+  const [explorerError, setExplorerError] = useState('');
+
+  // UI & Action State
   const [deletingId, setDeletingId] = useState(null);
   const [reassigningId, setReassigningId] = useState(null);
-  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [viewingTx, setViewingTx] = useState(null);
+  const [isFilterPopupOpen, setIsFilterPopupOpen] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isExportingCsv, setIsExportingCsv] = useState(false);
 
-  // Filters State
-  const [filterType, setFilterType] = useState('all'); // 'all' | 'expense' | 'income'
-  const [selectedGroupFilter, setSelectedGroupFilter] = useState('all'); // 'all' | 'personal' | groupId
-  const [selectedCategory, setSelectedCategory] = useState('all');
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('all');
-  const [search, setSearch] = useState('');
+  // Separate Applied vs Draft Filter State (closing without Apply preserves draft without applying)
+  const [appliedFilters, setAppliedFilters] = useState(createEmptyExplorerFilters);
+  const [draftFilters, setDraftFilters] = useState(createEmptyExplorerFilters);
+  const [tagFilterInput, setTagFilterInput] = useState('');
 
-  // Date Filter State: 'all' | 'today' | 'yesterday' | 'this_week' | 'this_month' | 'custom'
-  const [dateFilter, setDateFilter] = useState('all');
-  const [customStartDate, setCustomStartDate] = useState('');
-  const [customEndDate, setCustomEndDate] = useState('');
+  // Top-bar Search & Sort (debounced 250ms -> updates appliedFilters.search)
+  const [searchInput, setSearchInput] = useState('');
+  const [sortBy, setSortBy] = useState('newest'); // 'newest' | 'oldest' | 'highest' | 'lowest'
 
-  // Pagination State
+  // Pagination
   const [currentPage, setCurrentPage] = useState(1);
 
-  const allCategories = Array.from(
-    new Set([...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES])
+  const abortControllerRef = useRef(null);
+  const filterButtonRef = useRef(null);
+  const [desktopPopoverPos, setDesktopPopoverPos] = useState({
+    top: 140,
+    right: 24,
+    maxHeight: 540,
+  });
+
+  const computeDesktopPopoverPos = useCallback(() => {
+    const rect = filterButtonRef.current?.getBoundingClientRect();
+    if (!rect || typeof window === 'undefined') {
+      return { top: 140, right: 24, maxHeight: 540 };
+    }
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let top = Math.max(16, Math.round(rect.bottom + 10));
+    const right = Math.max(16, Math.round(vw - rect.right));
+    let availableBelow = vh - top - 16;
+    if (availableBelow < 340) {
+      const targetHeight = Math.min(540, vh - 32);
+      top = Math.max(16, vh - targetHeight - 16);
+      availableBelow = vh - top - 16;
+    }
+    const maxHeight = Math.max(280, Math.min(Math.round(vh * 0.78), availableBelow));
+    return { top, right, maxHeight };
+  }, []);
+
+  const handleToggleFilterPopup = useCallback(() => {
+    setIsFilterPopupOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setDesktopPopoverPos(computeDesktopPopoverPos());
+      }
+      return next;
+    });
+  }, [computeDesktopPopoverPos]);
+
+  // Sync top-bar search input (debounced 250ms) into applied & draft filters
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    const timer = setTimeout(() => {
+      setAppliedFilters((prev) =>
+        prev.search === trimmed ? prev : { ...prev, search: trimmed }
+      );
+      setDraftFilters((prev) =>
+        prev.search === searchInput ? prev : { ...prev, search: searchInput }
+      );
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  // Validation errors on applied & draft filters
+  const appliedValidationError = useMemo(
+    () => validateExplorerFilters(appliedFilters),
+    [appliedFilters]
+  );
+  const draftValidationError = useMemo(
+    () => validateExplorerFilters(draftFilters),
+    [draftFilters]
   );
 
-  // Reset page when any filter changes
+  // Dynamic category list inside Filter Popup based on draft type + legacy categories
+  const draftCategoryOptions = useMemo(() => {
+    const legacyCategories = contextTransactions
+      .filter((tx) => (draftFilters.type === 'all' ? true : tx.type === draftFilters.type))
+      .map((tx) => tx.category)
+      .filter(Boolean);
+
+    if (draftFilters.type === 'expense') {
+      return Array.from(new Set([...EXPENSE_CATEGORIES, ...legacyCategories]));
+    }
+    if (draftFilters.type === 'income') {
+      return Array.from(new Set([...INCOME_CATEGORIES, ...legacyCategories]));
+    }
+    return Array.from(
+      new Set([...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES, ...legacyCategories])
+    );
+  }, [draftFilters.type, contextTransactions]);
+
+  // Close popup via Escape or outside click (preserves draft without applying)
+  const dismissFilterPopup = useCallback((restoreFocus = false) => {
+    setIsFilterPopupOpen(false);
+    if (restoreFocus) {
+      setTimeout(() => filterButtonRef.current?.focus(), 0);
+    }
+  }, []);
+
   useEffect(() => {
-    setCurrentPage(1);
-  }, [filterType, selectedGroupFilter, selectedCategory, selectedPaymentMethod, search, dateFilter, customStartDate, customEndDate]);
-
-  // Filter logic
-  const filtered = useMemo(() => {
-    const now = new Date();
-    const todayStart = getStartOfDay(now);
-    const todayEnd = getEndOfDay(now);
-
-    const yesterday = new Date(now);
-    yesterday.setDate(yesterday.getDate() - 1);
-    const yesterdayStart = getStartOfDay(yesterday);
-    const yesterdayEnd = getEndOfDay(yesterday);
-
-    const dayOfWeek = now.getDay();
-    const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-    const weekStart = new Date(now);
-    weekStart.setDate(weekStart.getDate() - diffToMonday);
-    const thisWeekStart = getStartOfDay(weekStart);
-
-    const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-
-    return transactions.filter((tx) => {
-      const matchesType = filterType === 'all' ? true : tx.type === filterType;
-      const matchesGroup =
-        selectedGroupFilter === 'all'
-          ? true
-          : selectedGroupFilter === 'personal'
-          ? !tx.group
-          : (tx.group?._id || (typeof tx.group === 'string' ? tx.group : null)) === selectedGroupFilter;
-      const matchesCategory =
-        selectedCategory === 'all' ? true : tx.category === selectedCategory;
-      const matchesPayment =
-        selectedPaymentMethod === 'all'
-          ? true
-          : (tx.paymentMethod || 'Other') === selectedPaymentMethod;
-
-      const matchesSearch =
-        tx.title.toLowerCase().includes(search.toLowerCase()) ||
-        (tx.category && tx.category.toLowerCase().includes(search.toLowerCase())) ||
-        (tx.paymentMethod && tx.paymentMethod.toLowerCase().includes(search.toLowerCase())) ||
-        (tx.note && tx.note.toLowerCase().includes(search.toLowerCase()));
-
-      const txDate = new Date(tx.date || tx.createdAt);
-      let matchesDate = true;
-
-      if (dateFilter === 'today') {
-        matchesDate = txDate >= todayStart && txDate <= todayEnd;
-      } else if (dateFilter === 'yesterday') {
-        matchesDate = txDate >= yesterdayStart && txDate <= yesterdayEnd;
-      } else if (dateFilter === 'this_week') {
-        matchesDate = txDate >= thisWeekStart && txDate <= todayEnd;
-      } else if (dateFilter === 'this_month') {
-        matchesDate = txDate >= thisMonthStart && txDate <= todayEnd;
-      } else if (dateFilter === 'custom') {
-        if (customStartDate && customEndDate) {
-          const start = getStartOfDay(new Date(customStartDate));
-          const end = getEndOfDay(new Date(customEndDate));
-          matchesDate = txDate >= start && txDate <= end;
-        } else if (customStartDate) {
-          const start = getStartOfDay(new Date(customStartDate));
-          matchesDate = txDate >= start;
-        } else if (customEndDate) {
-          const end = getEndOfDay(new Date(customEndDate));
-          matchesDate = txDate <= end;
+    if (!isFilterPopupOpen && !viewingTx) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (viewingTx) {
+          setViewingTx(null);
+        } else if (isFilterPopupOpen) {
+          dismissFilterPopup(true);
         }
       }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFilterPopupOpen, viewingTx, dismissFilterPopup]);
 
-      return (
-        matchesType &&
-        matchesGroup &&
-        matchesCategory &&
-        matchesPayment &&
-        matchesSearch &&
-        matchesDate
-      );
-    });
-  }, [
-    transactions,
-    filterType,
-    selectedGroupFilter,
-    selectedCategory,
-    selectedPaymentMethod,
-    search,
-    dateFilter,
-    customStartDate,
-    customEndDate,
-  ]);
-
-  // Current filter label for export
-  const currentFilterLabel = useMemo(() => {
-    switch (dateFilter) {
-      case 'today':
-        return 'Today';
-      case 'yesterday':
-        return 'Yesterday';
-      case 'this_week':
-        return 'This Week';
-      case 'this_month':
-        return 'This Month';
-      case 'custom':
-        if (customStartDate && customEndDate) return `${customStartDate} to ${customEndDate}`;
-        if (customStartDate) return `From ${customStartDate}`;
-        if (customEndDate) return `Up to ${customEndDate}`;
-        return 'Custom Range';
-      default:
-        return 'All Time';
-    }
-  }, [dateFilter, customStartDate, customEndDate]);
-
-  // Filter description for PDF
-  const filterDetailsText = useMemo(() => {
-    const parts = [];
-    if (filterType !== 'all') parts.push(`Type: ${filterType}`);
-    if (selectedGroupFilter === 'personal') {
-      parts.push('Group: Personal Only');
-    } else if (selectedGroupFilter !== 'all') {
-      const gObj = groups.find((g) => g._id === selectedGroupFilter);
-      parts.push(`Group: ${gObj ? gObj.title : 'Selected Group'}`);
-    }
-    if (selectedCategory !== 'all') parts.push(`Category: ${selectedCategory}`);
-    if (selectedPaymentMethod !== 'all') parts.push(`Payment: ${selectedPaymentMethod}`);
-    if (search.trim()) parts.push(`Search: "${search.trim()}"`);
-    return parts.join(' | ');
-  }, [filterType, selectedGroupFilter, groups, selectedCategory, selectedPaymentMethod, search]);
-
-  // Calculated summary for filtered items
-  let filteredIncome = 0;
-  let filteredExpense = 0;
-  filtered.forEach((tx) => {
-    const amt = Number(tx.amount) || 0;
-    if (tx.type === 'income') filteredIncome += amt;
-    else filteredExpense += amt;
-  });
-  const filteredNet = filteredIncome - filteredExpense;
-
-  // Pagination calculation
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-  const startIndex = (safeCurrentPage - 1) * PAGE_SIZE;
-  const paginatedTransactions = useMemo(() => {
-    return filtered.slice(startIndex, startIndex + PAGE_SIZE);
-  }, [filtered, startIndex]);
-
-  // Grouped by date (using the current page transactions for optimal rendering)
-  const groupedTransactions = useMemo(() => {
-    const map = new Map();
-    const now = new Date();
-    const yesterday = new Date(now);
-    yesterday.setDate(yesterday.getDate() - 1);
-
-    paginatedTransactions.forEach((tx) => {
-      const txDate = new Date(tx.date || tx.createdAt);
-      const dateKey = `${txDate.getFullYear()}-${String(txDate.getMonth() + 1).padStart(2, '0')}-${String(
-        txDate.getDate()
-      ).padStart(2, '0')}`;
-
-      if (!map.has(dateKey)) {
-        let label = txDate.toLocaleDateString('en-IN', {
-          day: 'numeric',
-          month: 'short',
-          year: 'numeric',
-        });
-
-        if (isSameDay(txDate, now)) label = 'Today';
-        else if (isSameDay(txDate, yesterday)) label = 'Yesterday';
-
-        map.set(dateKey, {
-          dateKey,
-          label,
-          fullDate: txDate,
-          items: [],
-          dayTotalIncome: 0,
-          dayTotalExpense: 0,
-        });
+  useEffect(() => {
+    if (!isFilterPopupOpen) return;
+    const syncPosition = () => {
+      if (window.innerWidth >= 768) {
+        setDesktopPopoverPos(computeDesktopPopoverPos());
       }
+    };
+    window.addEventListener('resize', syncPosition);
+    window.addEventListener('scroll', syncPosition, true);
+    return () => {
+      window.removeEventListener('resize', syncPosition);
+      window.removeEventListener('scroll', syncPosition, true);
+    };
+  }, [isFilterPopupOpen, computeDesktopPopoverPos]);
 
-      const group = map.get(dateKey);
-      group.items.push(tx);
-      const amt = Number(tx.amount) || 0;
-      if (tx.type === 'income') group.dayTotalIncome += amt;
-      else group.dayTotalExpense += amt;
+  // Draft Filter Updaters
+  const handleDraftTypeChange = (nextType) => {
+    setDraftFilters((prev) => {
+      let nextCategory = prev.category;
+      if (nextType !== 'all' && prev.category !== 'all') {
+        const validList = nextType === 'expense' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
+        if (!validList.includes(prev.category)) {
+          nextCategory = 'all';
+        }
+      }
+      return { ...prev, type: nextType, category: nextCategory };
     });
-
-    return Array.from(map.values()).sort((a, b) => b.fullDate - a.fullDate);
-  }, [paginatedTransactions]);
-
-  // Clear filters
-  const clearFilters = () => {
-    setFilterType('all');
-    setSelectedGroupFilter('all');
-    setSelectedCategory('all');
-    setSelectedPaymentMethod('all');
-    setDateFilter('all');
-    setCustomStartDate('');
-    setCustomEndDate('');
-    setSearch('');
   };
 
-  const hasActiveFilters =
-    filterType !== 'all' ||
-    selectedGroupFilter !== 'all' ||
-    selectedCategory !== 'all' ||
-    selectedPaymentMethod !== 'all' ||
-    dateFilter !== 'all' ||
-    customStartDate !== '' ||
-    customEndDate !== '' ||
-    search.trim() !== '';
+  const handleDraftDatePreset = (presetKey) => {
+    if (presetKey === 'custom') {
+      setDraftFilters((prev) => ({ ...prev, datePreset: 'custom' }));
+      return;
+    }
+    const range = getExplorerPresetRange(presetKey);
+    setDraftFilters((prev) => ({
+      ...prev,
+      datePreset: presetKey,
+      startDate: range.startDate,
+      endDate: range.endDate,
+    }));
+  };
 
-  const handleReassignGroup = async (txId, newGroupId) => {
-    setReassigningId(txId);
+  const handleDraftStartDate = (val) => {
+    setDraftFilters((prev) => ({
+      ...prev,
+      startDate: val,
+      datePreset: val || prev.endDate ? 'custom' : 'all',
+    }));
+  };
+
+  const handleDraftEndDate = (val) => {
+    setDraftFilters((prev) => ({
+      ...prev,
+      endDate: val,
+      datePreset: prev.startDate || val ? 'custom' : 'all',
+    }));
+  };
+
+  const toggleDraftTag = (tag) => {
+    const clean = String(tag || '').trim();
+    if (!clean) return;
+    setDraftFilters((prev) => {
+      const exists = prev.tags.some((t) => t.toLowerCase() === clean.toLowerCase());
+      return {
+        ...prev,
+        tags: exists
+          ? prev.tags.filter((t) => t.toLowerCase() !== clean.toLowerCase())
+          : [...prev.tags, clean],
+      };
+    });
+  };
+
+  const handleAddDraftTag = () => {
+    const clean = tagFilterInput.trim();
+    if (!clean) return;
+    setDraftFilters((prev) => {
+      if (prev.tags.some((t) => t.toLowerCase() === clean.toLowerCase())) return prev;
+      return { ...prev, tags: [...prev.tags, clean] };
+    });
+    setTagFilterInput('');
+  };
+
+  // Apply draft filters -> applied filters
+  const handleApplyFilters = (e) => {
+    if (e) e.preventDefault();
+    if (draftValidationError) return;
+    const normalized = {
+      ...draftFilters,
+      search: String(draftFilters.search || '').trim(),
+      tags: [...draftFilters.tags],
+    };
+    setSearchInput(normalized.search);
+    setAppliedFilters(normalized);
+    setCurrentPage(1);
+    dismissFilterPopup(true);
+  };
+
+  // Reset all filters (clears both draft & applied)
+  const handleResetAllFilters = () => {
+    const empty = createEmptyExplorerFilters();
+    setSearchInput('');
+    setTagFilterInput('');
+    setDraftFilters(empty);
+    setAppliedFilters(empty);
+    setSortBy('newest');
+    setCurrentPage(1);
+  };
+
+  // Direct quick-toggle of a tag from table row
+  const handleTableTagClick = (tag) => {
+    const clean = String(tag || '').trim();
+    if (!clean) return;
+    const toggle = (list) =>
+      list.some((t) => t.toLowerCase() === clean.toLowerCase())
+        ? list.filter((t) => t.toLowerCase() !== clean.toLowerCase())
+        : [...list, clean];
+
+    setAppliedFilters((prev) => ({ ...prev, tags: toggle(prev.tags) }));
+    setDraftFilters((prev) => ({ ...prev, tags: toggle(prev.tags) }));
+  };
+
+  // Update a single filter key directly from an Active Filter Chip's "X"
+  const removeAppliedFilterField = (updater) => {
+    setAppliedFilters(updater);
+    setDraftFilters(updater);
+  };
+
+  // Build shared query params from APPLIED filters for /explore & /export
+  const buildFilterParams = useCallback(
+    (includePagination = true) => {
+      const params = {
+        sort: sortBy,
+        tzOffset: new Date().getTimezoneOffset(),
+      };
+      if (appliedFilters.search) params.search = appliedFilters.search;
+      if (appliedFilters.type !== 'all') params.type = appliedFilters.type;
+      if (appliedFilters.category !== 'all') params.category = appliedFilters.category;
+      if (appliedFilters.group !== 'all') params.group = appliedFilters.group;
+      if (appliedFilters.paymentMethod !== 'all') {
+        params.paymentMethod = appliedFilters.paymentMethod;
+      }
+      if (appliedFilters.tags.length > 0) params.tags = appliedFilters.tags.join(',');
+      if (appliedFilters.startDate) params.startDate = appliedFilters.startDate;
+      if (appliedFilters.endDate) params.endDate = appliedFilters.endDate;
+      if (appliedFilters.minAmount !== '') params.minAmount = appliedFilters.minAmount;
+      if (appliedFilters.maxAmount !== '') params.maxAmount = appliedFilters.maxAmount;
+      if (includePagination) {
+        params.page = currentPage;
+        params.limit = PAGE_SIZE;
+      }
+      return params;
+    },
+    [sortBy, appliedFilters, currentPage]
+  );
+
+  // Reset to page 1 when applied filters or sort change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [appliedFilters, sortBy]);
+
+  // Fetch filtered results + summary from backend
+  const fetchExplorer = useCallback(async () => {
+    if (!user || appliedValidationError) {
+      setExplorerLoading(false);
+      return;
+    }
+
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setExplorerLoading(true);
+    setExplorerError('');
+
     try {
-      const res = await updateTransactionGroup(txId, newGroupId || null);
-      if (!res.success) {
-        alert(res.message || 'Failed to update transaction group');
+      const res = await api.get('/expenses/explore', {
+        params: buildFilterParams(true),
+        signal: controller.signal,
+      });
+
+      if (res.data && res.data.success) {
+        setExplorerRows(res.data.transactions || []);
+        setExplorerSummary(
+          res.data.summary || {
+            totalIncome: 0,
+            totalExpense: 0,
+            netBalance: 0,
+            transactionCount: 0,
+          }
+        );
+        setPagination(
+          res.data.pagination || {
+            page: 1,
+            limit: PAGE_SIZE,
+            total: 0,
+            totalPages: 1,
+          }
+        );
+        setAvailableTags(res.data.availableTags || []);
       }
     } catch (err) {
-      alert(err.message || 'Error updating transaction group');
+      if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') {
+        return;
+      }
+      setExplorerError(
+        err.response?.data?.message || 'Unable to load filtered transactions.'
+      );
     } finally {
-      setReassigningId(null);
+      if (abortControllerRef.current === controller) {
+        setExplorerLoading(false);
+      }
     }
-  };
+  }, [user, appliedValidationError, buildFilterParams]);
 
-  // Synchronize active date filter state with Export PDF modal
-  const { exportPreset, exportStartDate, exportEndDate } = useMemo(() => {
-    const toDateStr = (d) => {
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return `${y}-${m}-${day}`;
+  // Re-fetch when applied filters, page, or global transactions mutate
+  useEffect(() => {
+    fetchExplorer();
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
     };
+  }, [fetchExplorer, contextTransactions]);
 
-    if (dateFilter === 'today') {
-      const t = toDateStr(new Date());
-      return { exportPreset: 'custom', exportStartDate: t, exportEndDate: t };
-    }
-    if (dateFilter === 'yesterday') {
-      const y = new Date();
-      y.setDate(y.getDate() - 1);
-      const yStr = toDateStr(y);
-      return { exportPreset: 'custom', exportStartDate: yStr, exportEndDate: yStr };
-    }
-    if (dateFilter === 'this_week') {
-      return { exportPreset: 'this_week', exportStartDate: '', exportEndDate: '' };
-    }
-    if (dateFilter === 'this_month') {
-      return { exportPreset: 'this_month', exportStartDate: '', exportEndDate: '' };
-    }
-    if (dateFilter === 'custom') {
-      return {
-        exportPreset: 'custom',
-        exportStartDate: customStartDate,
-        exportEndDate: customEndDate,
-      };
-    }
-    return { exportPreset: 'all', exportStartDate: '', exportEndDate: '' };
-  }, [dateFilter, customStartDate, customEndDate]);
-
+  // Delete & Group Reassign Handlers
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this transaction record?')) return;
     setDeletingId(id);
@@ -342,111 +445,566 @@ export default function TransactionsPage() {
     setDeletingId(null);
   };
 
-  return (
-    <div className="space-y-4 sm:space-y-6">
-      {/* ── Summary Metrics Ribbon ─────────────────────────────────── */}
-      <div className="animate-section-1 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-        {/* Total Records */}
-        <div className="p-3 sm:p-5 bg-[#17171B] rounded-xl sm:rounded-2xl border border-[#302B25] shadow-xs minimal-card flex flex-col justify-between">
-          <span className="block text-[10px] sm:text-[11px] font-bold text-[#A6A19A] uppercase tracking-wider truncate">
-            Total Records
+  const handleGroupReassign = async (txId, newGroupId) => {
+    setReassigningId(txId);
+    const res = await updateTransactionGroup(txId, newGroupId || null);
+    if (!res.success) {
+      alert(res.message);
+    }
+    setReassigningId(null);
+  };
+
+  const activeFilterCount = useMemo(
+    () => countActiveExplorerFilters(appliedFilters),
+    [appliedFilters]
+  );
+  const hasUnappliedDraftChanges = useMemo(
+    () => !areExplorerFiltersEqual(draftFilters, appliedFilters),
+    [draftFilters, appliedFilters]
+  );
+
+  const currentDateRangeLabel = useMemo(() => {
+    const { datePreset, startDate, endDate } = appliedFilters;
+    const presetObj = DATE_PRESETS.find((p) => p.key === datePreset);
+    if (datePreset === 'custom') {
+      if (startDate && endDate) return `${startDate} to ${endDate}`;
+      if (startDate) return `From ${startDate}`;
+      if (endDate) return `Up to ${endDate}`;
+      return 'Custom Range';
+    }
+    if (presetObj && datePreset !== 'all' && (startDate || endDate)) {
+      return `${presetObj.label} (${startDate} to ${endDate})`;
+    }
+    return 'All Time';
+  }, [appliedFilters]);
+
+  const filterDetailsText = useMemo(() => {
+    const parts = [];
+    if (appliedFilters.search) parts.push(`Search: "${appliedFilters.search}"`);
+    if (appliedFilters.type !== 'all') parts.push(`Type: ${appliedFilters.type}`);
+    if (appliedFilters.category !== 'all') parts.push(`Category: ${appliedFilters.category}`);
+    if (appliedFilters.group === 'personal') {
+      parts.push('Group: Personal Only');
+    } else if (appliedFilters.group !== 'all') {
+      const g = groups.find((grp) => grp._id === appliedFilters.group);
+      parts.push(`Group: ${g ? g.title : 'Selected Group'}`);
+    }
+    if (appliedFilters.paymentMethod !== 'all') {
+      parts.push(`Payment: ${appliedFilters.paymentMethod}`);
+    }
+    if (appliedFilters.tags.length > 0) {
+      parts.push(`Tags: ${appliedFilters.tags.map((t) => `#${t}`).join(', ')}`);
+    }
+    if (appliedFilters.minAmount !== '' || appliedFilters.maxAmount !== '') {
+      parts.push(
+        `Amount: ${appliedFilters.minAmount !== '' ? `₹${appliedFilters.minAmount}` : '₹0'} - ${
+          appliedFilters.maxAmount !== '' ? `₹${appliedFilters.maxAmount}` : 'Any'
+        }`
+      );
+    }
+    return parts.join(' | ');
+  }, [appliedFilters, groups]);
+
+  // Export ALL filtered transactions as PDF
+  const handleExportPdf = async () => {
+    if (appliedValidationError || explorerSummary.transactionCount === 0) return;
+    setIsExportingPdf(true);
+    try {
+      const res = await api.get('/expenses/export', {
+        params: buildFilterParams(false),
+      });
+      const rows = res.data?.transactions || [];
+      exportTransactionsPDF({
+        transactions: rows,
+        user,
+        scopeTitle: 'Smart Transaction Explorer',
+        dateRangeLabel: currentDateRangeLabel,
+        filterDetails: filterDetailsText || null,
+        preserveOrder: true,
+      });
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to export filtered PDF.');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  // Export ALL filtered transactions as CSV
+  const handleExportCsv = async () => {
+    if (appliedValidationError || explorerSummary.transactionCount === 0) return;
+    setIsExportingCsv(true);
+    try {
+      const res = await api.get('/expenses/export', {
+        params: buildFilterParams(false),
+      });
+      const rows = res.data?.transactions || [];
+      const slug =
+        appliedFilters.datePreset !== 'all' ? appliedFilters.datePreset : 'all_time';
+      downloadTransactionsCsv(rows, slug);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to export filtered CSV.');
+    } finally {
+      setIsExportingCsv(false);
+    }
+  };
+
+  const tagFilterOptions = useMemo(() => {
+    const map = new Map();
+    [...availableTags, ...SUGGESTED_TAGS, ...draftFilters.tags].forEach((t) => {
+      if (!t) return;
+      const lower = t.toLowerCase();
+      if (!map.has(lower)) map.set(lower, t);
+    });
+    return Array.from(map.values());
+  }, [availableTags, draftFilters.tags]);
+
+  const renderFilterSections = (idPrefix) => (
+    <div className="space-y-4">
+      {/* 1. Quick Date Presets & Custom Start/End Dates */}
+      <section className="p-3.5 glass-secondary rounded-2xl space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#525E6B] flex items-center gap-1.5">
+            <CalendarRange className="w-3.5 h-3.5 text-[#E87935]" />
+            <span>1. Date Range &amp; Presets</span>
           </span>
-          <div className="text-base sm:text-2xl font-black text-[#F5F1E8] tracking-tight font-sans mt-0.5 sm:mt-1 truncate">
-            {filtered.length}{' '}
-            <span className="text-[10px] sm:text-xs font-normal text-[#A6A19A]">
-              / {transactions.length}
+          {draftFilters.datePreset === 'custom' && (
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/45">
+              Custom Range
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {DATE_PRESETS.filter((p) => p.key !== 'custom').map((preset) => {
+            const isActive = draftFilters.datePreset === preset.key;
+            return (
+              <button
+                key={preset.key}
+                type="button"
+                onClick={() => handleDraftDatePreset(preset.key)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                  isActive
+                    ? 'glass-nav-active font-bold'
+                    : 'bg-white/55 hover:bg-white/85 text-[#525E6B] hover:text-[#1F2933] border border-white/80'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <div>
+            <label
+              htmlFor={`${idPrefix}-exp-draft-start`}
+              className="block text-[11px] font-bold text-[#1F2933] mb-1"
+            >
+              Start Date
+            </label>
+            <input
+              id={`${idPrefix}-exp-draft-start`}
+              type="date"
+              value={draftFilters.startDate}
+              onChange={(e) => handleDraftStartDate(e.target.value)}
+              className="w-full px-3 py-2 text-xs glass-input rounded-xl text-[#1F2933] font-medium [color-scheme:light]"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor={`${idPrefix}-exp-draft-end`}
+              className="block text-[11px] font-bold text-[#1F2933] mb-1"
+            >
+              End Date
+            </label>
+            <input
+              id={`${idPrefix}-exp-draft-end`}
+              type="date"
+              value={draftFilters.endDate}
+              onChange={(e) => handleDraftEndDate(e.target.value)}
+              className="w-full px-3 py-2 text-xs glass-input rounded-xl text-[#1F2933] font-medium [color-scheme:light]"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Search by Name, Description & Notes */}
+      <section className="space-y-1.5">
+        <label
+          htmlFor={`${idPrefix}-exp-draft-search`}
+          className="block text-[11px] font-bold uppercase tracking-wider text-[#525E6B]"
+        >
+          2. Search Name, Description &amp; Notes
+        </label>
+        <div className="relative">
+          <Search
+            className="w-3.5 h-3.5 text-[#7B8490] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            id={`${idPrefix}-exp-draft-search`}
+            type="text"
+            value={draftFilters.search}
+            onChange={(e) =>
+              setDraftFilters((prev) => ({ ...prev, search: e.target.value }))
+            }
+            placeholder="Keywords across title, notes, description, tags..."
+            className="w-full pl-9 pr-8 py-2 text-xs glass-input rounded-xl text-[#1F2933] placeholder-[#7B8490] font-medium"
+          />
+          {draftFilters.search && (
+            <button
+              type="button"
+              onClick={() => setDraftFilters((prev) => ({ ...prev, search: '' }))}
+              aria-label="Clear search inside filters"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#7B8490] hover:text-[#1F2933] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* 3. Expense / Income & Category */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <span className="block text-[11px] font-bold uppercase tracking-wider text-[#525E6B] mb-1.5">
+            3. Type
+          </span>
+          <div className="grid grid-cols-3 gap-1 p-1 glass-secondary rounded-xl">
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'expense', label: 'Expense' },
+              { id: 'income', label: 'Income' },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => handleDraftTypeChange(t.id)}
+                className={`py-1.5 text-[11px] font-bold rounded-lg transition cursor-pointer ${
+                  draftFilters.type === t.id
+                    ? t.id === 'expense'
+                      ? 'bg-[#D94E5A] text-white shadow-xs'
+                      : t.id === 'income'
+                      ? 'bg-[#1E8E5A] text-white shadow-xs'
+                      : 'bg-white text-[#1F2933] shadow-xs'
+                    : 'text-[#525E6B] hover:text-[#1F2933]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor={`${idPrefix}-exp-draft-category`}
+            className="block text-[11px] font-bold uppercase tracking-wider text-[#525E6B] mb-1.5"
+          >
+            Category
+          </label>
+          <div className="relative">
+            <select
+              id={`${idPrefix}-exp-draft-category`}
+              value={draftFilters.category}
+              onChange={(e) =>
+                setDraftFilters((prev) => ({ ...prev, category: e.target.value }))
+              }
+              className="w-full appearance-none px-3 py-2 pr-8 text-xs glass-input rounded-xl text-[#1F2933] font-medium cursor-pointer"
+            >
+              <option value="all">All Categories</option>
+              {draftCategoryOptions.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="w-3.5 h-3.5 text-[#7B8490] pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2"
+              aria-hidden="true"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* 4 & 7. Group/Personal + Payment Method */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label
+            htmlFor={`${idPrefix}-exp-draft-group`}
+            className="block text-[11px] font-bold uppercase tracking-wider text-[#525E6B] mb-1.5"
+          >
+            4. Group / Personal
+          </label>
+          <div className="relative">
+            <select
+              id={`${idPrefix}-exp-draft-group`}
+              value={draftFilters.group}
+              onChange={(e) =>
+                setDraftFilters((prev) => ({ ...prev, group: e.target.value }))
+              }
+              className="w-full appearance-none px-3 py-2 pr-8 text-xs glass-input rounded-xl text-[#1F2933] font-medium cursor-pointer"
+            >
+              <option value="all">All Transactions</option>
+              <option value="personal">Personal Transactions</option>
+              {groups.map((grp) => (
+                <option key={grp._id} value={grp._id}>
+                  Group: {grp.title}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="w-3.5 h-3.5 text-[#7B8490] pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2"
+              aria-hidden="true"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor={`${idPrefix}-exp-draft-payment`}
+            className="block text-[11px] font-bold uppercase tracking-wider text-[#525E6B] mb-1.5"
+          >
+            7. Payment Method
+          </label>
+          <div className="relative">
+            <select
+              id={`${idPrefix}-exp-draft-payment`}
+              value={draftFilters.paymentMethod}
+              onChange={(e) =>
+                setDraftFilters((prev) => ({ ...prev, paymentMethod: e.target.value }))
+              }
+              className="w-full appearance-none px-3 py-2 pr-8 text-xs glass-input rounded-xl text-[#1F2933] font-medium cursor-pointer"
+            >
+              <option value="all">All Payment Methods</option>
+              {PAYMENT_METHODS.map((pm) => (
+                <option key={pm} value={pm}>
+                  {pm}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="w-3.5 h-3.5 text-[#7B8490] pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2"
+              aria-hidden="true"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* 6. Minimum & Maximum Amount */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label
+            htmlFor={`${idPrefix}-exp-draft-min`}
+            className="block text-[11px] font-bold uppercase tracking-wider text-[#525E6B] mb-1.5"
+          >
+            6. Min Amount (₹)
+          </label>
+          <input
+            id={`${idPrefix}-exp-draft-min`}
+            type="number"
+            min="0"
+            step="0.01"
+            value={draftFilters.minAmount}
+            onChange={(e) =>
+              setDraftFilters((prev) => ({ ...prev, minAmount: e.target.value }))
+            }
+            placeholder="e.g. 500"
+            className="w-full px-3 py-2 text-xs glass-input rounded-xl text-[#1F2933] placeholder-[#7B8490] font-medium tabular-nums"
+          />
+        </div>
+        <div>
+          <label
+            htmlFor={`${idPrefix}-exp-draft-max`}
+            className="block text-[11px] font-bold uppercase tracking-wider text-[#525E6B] mb-1.5"
+          >
+            Max Amount (₹)
+          </label>
+          <input
+            id={`${idPrefix}-exp-draft-max`}
+            type="number"
+            min="0"
+            step="0.01"
+            value={draftFilters.maxAmount}
+            onChange={(e) =>
+              setDraftFilters((prev) => ({ ...prev, maxAmount: e.target.value }))
+            }
+            placeholder="e.g. 5000"
+            className="w-full px-3 py-2 text-xs glass-input rounded-xl text-[#1F2933] placeholder-[#7B8490] font-medium tabular-nums"
+          />
+        </div>
+      </section>
+
+      {/* 5. Custom Tags */}
+      <section className="p-3.5 glass-secondary rounded-2xl space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#525E6B] flex items-center gap-1.5">
+            <Hash className="w-3.5 h-3.5 text-[#E87935]" />
+            <span>5. Custom Tags</span>
+          </span>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={tagFilterInput}
+              onChange={(e) => setTagFilterInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddDraftTag();
+                }
+              }}
+              placeholder="Type tag & Enter..."
+              aria-label="Filter by custom tag"
+              className="px-2.5 py-1 text-[11px] glass-input rounded-lg text-[#1F2933] placeholder-[#7B8490] w-36"
+            />
+            <button
+              type="button"
+              onClick={handleAddDraftTag}
+              disabled={!tagFilterInput.trim()}
+              className="px-2.5 py-1 text-[11px] font-bold glass-btn-secondary rounded-lg cursor-pointer disabled:opacity-40"
+            >
+              Add
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {tagFilterOptions.map((tag) => {
+            const isSelected = draftFilters.tags.some(
+              (t) => t.toLowerCase() === tag.toLowerCase()
+            );
+            return (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => toggleDraftTag(tag)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                  isSelected
+                    ? 'bg-[#E87935] text-white shadow-xs'
+                    : 'bg-white/55 hover:bg-white/85 text-[#525E6B] hover:text-[#1F2933] border border-white/80'
+                }`}
+              >
+                #{tag}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {draftValidationError && (
+        <div className="p-2.5 bg-[#D94E5A]/15 border border-[#D94E5A]/30 text-[#B42333] text-xs font-semibold rounded-xl flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 text-[#D94E5A]" />
+          <span>{draftValidationError}</span>
+        </div>
+      )}
+    </div>
+  );
+
+  const isLoading = contextLoading || explorerLoading;
+
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      {/* ── Compact Filtered Summary Cards (4 KPIs) ────────────────── */}
+      <div className="animate-section-1 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="p-3.5 sm:p-4 glass-primary rounded-2xl minimal-card flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] sm:text-[11px] font-bold text-[#5C6672] uppercase tracking-wider truncate">
+              Total Income
+            </span>
+            <span className="w-7 h-7 rounded-xl bg-[#ECFDF5] text-[#1E8E5A] border border-[#A7F3D0] flex items-center justify-center shrink-0">
+              <TrendingUp className="w-3.5 h-3.5" />
             </span>
           </div>
-          <span className="text-[10px] sm:text-[11px] text-[#A6A19A] font-medium block mt-0.5 truncate">
-            Matching filters
-          </span>
-        </div>
-
-        {/* Filtered Income */}
-        <div className="p-3 sm:p-5 bg-[#17171B] rounded-xl sm:rounded-2xl border border-[#302B25] shadow-xs minimal-card flex flex-col justify-between">
-          <span className="block text-[10px] sm:text-[11px] font-bold text-[#A6A19A] uppercase tracking-wider truncate">
-            Filtered Income
-          </span>
-          <div
-            className="text-base sm:text-2xl font-black text-[#2EB872] tracking-tight font-sans mt-0.5 sm:mt-1 truncate"
-            title={`+${formatINR(filteredIncome)}`}
-          >
-            +{formatINR(filteredIncome)}
+          <div className="text-base sm:text-xl font-black text-[#1E8E5A] tracking-tight font-sans mt-1 truncate">
+            +{formatINR(explorerSummary.totalIncome)}
           </div>
-          <span className="text-[10px] sm:text-[11px] text-[#2EB872]/80 font-medium block mt-0.5 truncate">
-            Incoming funds
-          </span>
         </div>
 
-        {/* Filtered Expenses */}
-        <div className="p-3 sm:p-5 bg-[#17171B] rounded-xl sm:rounded-2xl border border-[#302B25] shadow-xs minimal-card flex flex-col justify-between">
-          <span className="block text-[10px] sm:text-[11px] font-bold text-[#A6A19A] uppercase tracking-wider truncate">
-            Filtered Expenses
-          </span>
-          <div
-            className="text-base sm:text-2xl font-black text-[#E05263] tracking-tight font-sans mt-0.5 sm:mt-1 truncate"
-            title={`-${formatINR(filteredExpense)}`}
-          >
-            -{formatINR(filteredExpense)}
+        <div className="p-3.5 sm:p-4 glass-primary rounded-2xl minimal-card flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] sm:text-[11px] font-bold text-[#5C6672] uppercase tracking-wider truncate">
+              Total Expense
+            </span>
+            <span className="w-7 h-7 rounded-xl bg-[#FEF2F2] text-[#D94E5A] border border-[#FECACA] flex items-center justify-center shrink-0">
+              <TrendingDown className="w-3.5 h-3.5" />
+            </span>
           </div>
-          <span className="text-[10px] sm:text-[11px] text-[#E05263]/80 font-medium block mt-0.5 truncate">
-            Outgoing spend
-          </span>
+          <div className="text-base sm:text-xl font-black text-[#D94E5A] tracking-tight font-sans mt-1 truncate">
+            -{formatINR(explorerSummary.totalExpense)}
+          </div>
         </div>
 
-        {/* Filtered Net Flow */}
-        <div className="p-3 sm:p-5 bg-[#17171B] rounded-xl sm:rounded-2xl border border-[#302B25] shadow-xs minimal-card flex flex-col justify-between">
-          <span className="block text-[10px] sm:text-[11px] font-bold text-[#A6A19A] uppercase tracking-wider truncate">
-            Filtered Net Flow
-          </span>
+        <div className="p-3.5 sm:p-4 glass-primary rounded-2xl minimal-card flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] sm:text-[11px] font-bold text-[#5C6672] uppercase tracking-wider truncate">
+              Net Balance
+            </span>
+            <span className="w-7 h-7 rounded-xl bg-[#FFF4EA] text-[#E87935] border border-[#F2A65A]/40 flex items-center justify-center shrink-0">
+              <Wallet className="w-3.5 h-3.5" />
+            </span>
+          </div>
           <div
-            className={`text-base sm:text-2xl font-black tracking-tight font-sans mt-0.5 sm:mt-1 truncate ${
-              filteredNet >= 0 ? 'text-[#F5F1E8]' : 'text-[#E05263]'
+            className={`text-base sm:text-xl font-black tracking-tight font-sans mt-1 truncate ${
+              explorerSummary.netBalance >= 0 ? 'text-[#263238]' : 'text-[#D94E5A]'
             }`}
-            title={formatINR(filteredNet)}
           >
-            {formatINR(filteredNet)}
+            {formatINR(explorerSummary.netBalance)}
           </div>
-          <span className="text-[10px] sm:text-[11px] text-[#A6A19A] font-medium block mt-0.5 truncate">
-            Retained flow
-          </span>
+        </div>
+
+        <div className="p-3.5 sm:p-4 glass-primary rounded-2xl minimal-card flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] sm:text-[11px] font-bold text-[#5C6672] uppercase tracking-wider truncate">
+              Transactions
+            </span>
+            <span className="w-7 h-7 rounded-xl glass-secondary text-[#525E6B] flex items-center justify-center shrink-0">
+              <IndianRupee className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          <div className="text-base sm:text-xl font-black text-[#263238] tracking-tight font-sans mt-1 truncate">
+            {explorerSummary.transactionCount}
+          </div>
         </div>
       </div>
 
-      {/* ── Main Ledger Card ───────────────────────────────────────── */}
-      <div className="animate-section-2 bg-[#17171B] rounded-xl sm:rounded-2xl border border-[#302B25] p-3.5 sm:p-6 shadow-xs minimal-card space-y-4 sm:space-y-5">
-        {/* Header Controls */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#302B25]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#D4AF72]/15 text-[#D4AF72] flex items-center justify-center border border-[#D4AF72]/30 shrink-0">
-              <Receipt className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-bold text-[#F5F1E8] truncate">
-                Transaction Register
-              </h2>
-              <p className="text-[11px] sm:text-xs text-[#A6A19A] truncate">
-                Manage, filter and export your complete ledger
-              </p>
-            </div>
+      {/* ── Main Ledger Surface & Compact Top Toolbar ──────────────── */}
+      <div className="animate-section-2 glass-surface rounded-2xl p-4 sm:p-6 space-y-4">
+        {/* Top Row: Title + Compact Action Toolbar */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-bold text-[#263238] truncate">
+              Transactions
+            </h2>
+            <p className="text-xs text-[#7B8490] truncate">
+              Search, filter, analyze, and export your ledger · {currentDateRangeLabel}
+            </p>
           </div>
 
-          {/* Action Buttons: symmetrical grid on mobile, inline flex on desktop */}
-          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 sm:gap-2.5 w-full sm:w-auto shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setIsExportModalOpen(true)}
-              disabled={transactions.length === 0}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#1E1E23] hover:bg-[#25252B] active:bg-[#1E1E23] border border-[#302B25] hover:border-[#D4AF72]/40 text-[#F5F1E8] text-xs font-semibold rounded-xl transition cursor-pointer disabled:opacity-40 whitespace-nowrap shadow-xs"
+              onClick={handleExportCsv}
+              disabled={isExportingCsv || explorerSummary.transactionCount === 0 || Boolean(appliedValidationError)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 glass-btn-secondary text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-40 whitespace-nowrap"
             >
-              <FileDown className="w-3.5 h-3.5 text-[#D4AF72] shrink-0" />
-              <span>Export PDF</span>
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[#1E8E5A] shrink-0" />
+              <span>{isExportingCsv ? 'Exporting...' : 'CSV'}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setIsModalOpen(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 bg-[#D4AF72] hover:bg-[#E0C28A] active:bg-[#B89455] text-[#0B0B0D] text-xs font-bold rounded-xl transition cursor-pointer shadow-xs whitespace-nowrap"
+              onClick={handleExportPdf}
+              disabled={isExportingPdf || explorerSummary.transactionCount === 0 || Boolean(appliedValidationError)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 glass-btn-secondary text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-40 whitespace-nowrap"
+            >
+              <FileDown className="w-3.5 h-3.5 text-[#E87935] shrink-0" />
+              <span>{isExportingPdf ? 'Exporting...' : 'PDF'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openCreateTransactionModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 glass-btn-primary text-xs font-bold rounded-xl cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
               <span>Add Transaction</span>
@@ -454,653 +1012,900 @@ export default function TransactionsPage() {
           </div>
         </div>
 
-        {/* Filter Controls Row */}
-        <div className="space-y-3 pt-0.5">
-          {/* Preset Timeframe Tabs: Horizontal Scrollable on Mobile, Wrap on Desktop */}
-          <div className="flex items-center gap-1.5 p-1 bg-[#131316] rounded-xl border border-[#302B25] text-xs font-medium overflow-x-auto no-scrollbar scroll-smooth">
-            <span className="pl-2 pr-1 text-[#A6A19A] font-bold flex items-center gap-1 text-[10px] sm:text-[11px] uppercase tracking-wider shrink-0">
-              <Clock className="w-3 h-3 text-[#D4AF72]" />
-              Period:
-            </span>
-            {[
-              { id: 'all', label: 'All Time' },
-              { id: 'today', label: 'Today' },
-              { id: 'yesterday', label: 'Yesterday' },
-              { id: 'this_week', label: 'This Week' },
-              { id: 'this_month', label: 'This Month' },
-              { id: 'custom', label: 'Custom Range' },
-            ].map((item) => (
+        {/* Toolbar Row: Compact Search + Sort + Anchored Filter Button */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          {/* Compact Search Bar */}
+          <div className="relative flex-1 min-w-0">
+            <Search
+              className="w-4 h-4 text-[#7B8490] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search title, notes, or #tags..."
+              aria-label="Search transactions"
+              className="w-full pl-10 pr-9 py-2 text-xs glass-input rounded-xl text-[#1F2933] placeholder-[#7B8490] font-medium"
+            />
+            {searchInput && (
               <button
-                key={item.id}
-                onClick={() => setDateFilter(item.id)}
-                className={`px-2.5 sm:px-3 py-1 rounded-lg transition-all text-xs font-semibold cursor-pointer shrink-0 whitespace-nowrap ${
-                  dateFilter === item.id
-                    ? 'bg-[#D4AF72]/15 text-[#D4AF72] border border-[#D4AF72]/30 font-bold shadow-xs'
-                    : 'text-[#A6A19A] hover:text-[#F5F1E8] hover:bg-[#1E1E23] border border-transparent'
-                }`}
+                type="button"
+                onClick={() => setSearchInput('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#7B8490] hover:text-[#1F2933] hover:bg-white/60 cursor-pointer"
               >
-                {item.label}
+                <X className="w-3.5 h-3.5" />
               </button>
-            ))}
+            )}
           </div>
 
-          {/* Custom Date Range Panel */}
-          {dateFilter === 'custom' && (
-            <div className="p-3 bg-[#131316] rounded-xl border border-[#302B25] flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 text-xs animate-fade-in">
-              <div className="flex items-center justify-between sm:justify-start gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[#F5F1E8]">
-                  <CalendarRange className="w-4 h-4 text-[#D4AF72] shrink-0" />
-                  <span>Date Range:</span>
-                </div>
-                {(customStartDate || customEndDate) && (
-                  <button
-                    onClick={() => {
-                      setCustomStartDate('');
-                      setCustomEndDate('');
-                    }}
-                    className="sm:hidden text-[11px] font-bold text-[#E05263] hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <X className="w-3 h-3" /> Clear
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 xs:grid-cols-2 sm:flex sm:items-center gap-2 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <label className="text-[#A6A19A] font-medium text-[11px] sm:text-xs shrink-0 w-10 sm:w-auto">From:</label>
-                  <input
-                    type="date"
-                    value={customStartDate}
-                    onChange={(e) => setCustomStartDate(e.target.value)}
-                    className="w-full sm:w-auto px-2.5 py-1.5 bg-[#1E1E23] border border-[#302B25] rounded-lg text-[#F5F1E8] text-xs font-medium focus:border-[#D4AF72] focus:ring-1 focus:ring-[#D4AF72]/30 outline-none"
-                  />
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <label className="text-[#A6A19A] font-medium text-[11px] sm:text-xs shrink-0 w-10 sm:w-auto">To:</label>
-                  <input
-                    type="date"
-                    value={customEndDate}
-                    onChange={(e) => setCustomEndDate(e.target.value)}
-                    className="w-full sm:w-auto px-2.5 py-1.5 bg-[#1E1E23] border border-[#302B25] rounded-lg text-[#F5F1E8] text-xs font-medium focus:border-[#D4AF72] focus:ring-1 focus:ring-[#D4AF72]/30 outline-none"
-                  />
-                </div>
-              </div>
-
-              {(customStartDate || customEndDate) && (
-                <button
-                  onClick={() => {
-                    setCustomStartDate('');
-                    setCustomEndDate('');
-                  }}
-                  className="hidden sm:inline-flex text-[11px] font-bold text-[#E05263] hover:underline items-center gap-1 cursor-pointer shrink-0"
-                >
-                  <X className="w-3 h-3" /> Clear Range
-                </button>
-              )}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Sort Select */}
+            <div className="relative flex-1 sm:flex-none">
+              <ArrowUpDown
+                className="w-3.5 h-3.5 text-[#7B8490] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                aria-label="Sort transactions"
+                className="w-full sm:w-auto appearance-none pl-8 pr-8 py-2 text-xs glass-input rounded-xl text-[#1F2933] font-semibold cursor-pointer"
+              >
+                <option value="newest">Newest First</option>
+                <option value="oldest">Oldest First</option>
+                <option value="highest">Highest Amount</option>
+                <option value="lowest">Lowest Amount</option>
+              </select>
+              <ChevronDown
+                className="w-3.5 h-3.5 text-[#7B8490] pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2"
+                aria-hidden="true"
+              />
             </div>
-          )}
 
-          {/* Search, Type, Group, Category, Payment Grid */}
-          <div className="space-y-2.5">
-            {/* Top row: Search Box & Type Filter */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-2.5">
-              {/* Search Box */}
-              <div className="sm:col-span-6 lg:col-span-4 relative">
-                <Search className="w-4 h-4 text-[#6B665F] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="Search ledger by title, note, category..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-9 pr-3.5 py-2 text-xs bg-[#131316] border border-[#302B25] rounded-xl focus:bg-[#17171B] focus:outline-none focus:border-[#D4AF72]/60 focus:ring-1 focus:ring-[#D4AF72]/30 transition text-[#F5F1E8] placeholder:text-[#6B665F] font-medium"
-                />
-              </div>
-
-              {/* Type Filter Segmented Control */}
-              <div className="sm:col-span-6 lg:col-span-3 inline-flex items-center bg-[#131316] p-1 rounded-xl text-xs font-semibold border border-[#302B25]">
-                <button
-                  onClick={() => setFilterType('all')}
-                  className={`flex-1 py-1.5 rounded-lg text-center transition-all cursor-pointer ${
-                    filterType === 'all'
-                      ? 'bg-[#1E1E23] text-[#F5F1E8] border border-[#302B25] shadow-xs'
-                      : 'text-[#A6A19A] hover:text-[#F5F1E8]'
-                  }`}
-                >
-                  All
-                </button>
-                <button
-                  onClick={() => setFilterType('income')}
-                  className={`flex-1 py-1.5 rounded-lg text-center transition-all cursor-pointer ${
-                    filterType === 'income'
-                      ? 'bg-[#2EB872]/15 text-[#2EB872] border border-[#2EB872]/30 shadow-xs'
-                      : 'text-[#A6A19A] hover:text-[#2EB872]'
-                  }`}
-                >
-                  Income
-                </button>
-                <button
-                  onClick={() => setFilterType('expense')}
-                  className={`flex-1 py-1.5 rounded-lg text-center transition-all cursor-pointer ${
-                    filterType === 'expense'
-                      ? 'bg-[#E05263]/15 text-[#E05263] border border-[#E05263]/30 shadow-xs'
-                      : 'text-[#A6A19A] hover:text-[#E05263]'
-                  }`}
-                >
-                  Expense
-                </button>
-              </div>
-
-              {/* Dropdowns Row: Group, Category, Channel + Reset */}
-              <div className="col-span-1 sm:col-span-12 lg:col-span-5 grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {/* Group Filter */}
-                <div className="col-span-1">
-                  <select
-                    value={selectedGroupFilter}
-                    onChange={(e) => setSelectedGroupFilter(e.target.value)}
-                    className="w-full px-2.5 sm:px-3 py-2 text-xs bg-[#131316] border border-[#302B25] rounded-xl focus:bg-[#17171B] focus:outline-none focus:border-[#D4AF72]/60 focus:ring-1 focus:ring-[#D4AF72]/30 transition text-[#F5F1E8] font-medium cursor-pointer truncate"
-                  >
-                    <option value="all">All Groups</option>
-                    <option value="personal">Personal Only</option>
-                    {groups.length > 0 && (
-                      <optgroup label="Expense Groups">
-                        {groups.map((grp) => (
-                          <option key={grp._id} value={grp._id} className="bg-[#17171B] text-[#F5F1E8]">
-                            {grp.title}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-                </div>
-
-                {/* Category Dropdown */}
-                <div className="col-span-1">
-                  <select
-                    value={selectedCategory}
-                    onChange={(e) => setSelectedCategory(e.target.value)}
-                    className="w-full px-2.5 sm:px-3 py-2 text-xs bg-[#131316] border border-[#302B25] rounded-xl focus:bg-[#17171B] focus:outline-none focus:border-[#D4AF72]/60 focus:ring-1 focus:ring-[#D4AF72]/30 transition text-[#F5F1E8] font-medium cursor-pointer truncate"
-                  >
-                    <option value="all">All Categories</option>
-                    {allCategories.map((cat) => (
-                      <option key={cat} value={cat} className="bg-[#17171B] text-[#F5F1E8]">
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Payment Method Dropdown + Reset Button */}
-                <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5">
-                  <select
-                    value={selectedPaymentMethod}
-                    onChange={(e) => setSelectedPaymentMethod(e.target.value)}
-                    className="w-full px-2.5 sm:px-3 py-2 text-xs bg-[#131316] border border-[#302B25] rounded-xl focus:bg-[#17171B] focus:outline-none focus:border-[#D4AF72]/60 focus:ring-1 focus:ring-[#D4AF72]/30 transition text-[#F5F1E8] font-medium cursor-pointer truncate"
-                  >
-                    <option value="all">All Channels</option>
-                    {PAYMENT_METHODS.map((method) => (
-                      <option key={method} value={method} className="bg-[#17171B] text-[#F5F1E8]">
-                        {method}
-                      </option>
-                    ))}
-                  </select>
-
-                  {hasActiveFilters && (
-                    <button
-                      onClick={clearFilters}
-                      className="py-2 px-2.5 text-[11px] font-bold text-[#D4AF72] bg-[#D4AF72]/10 hover:bg-[#D4AF72]/20 border border-[#D4AF72]/25 rounded-xl transition text-center cursor-pointer whitespace-nowrap shrink-0"
-                      title="Clear all filters"
-                    >
-                      Reset
-                    </button>
-                  )}
-                </div>
-              </div>
+            {/* Filter Icon/Button (Desktop Popover & Mobile Bottom Sheet Trigger) */}
+            <div className="relative">
+              <button
+                ref={filterButtonRef}
+                type="button"
+                onClick={handleToggleFilterPopup}
+                aria-expanded={isFilterPopupOpen}
+                aria-haspopup="dialog"
+                aria-label={`Filters${activeFilterCount > 0 ? ` (${activeFilterCount} active)` : ''}`}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl cursor-pointer whitespace-nowrap transition ${
+                  isFilterPopupOpen || activeFilterCount > 0
+                    ? 'glass-nav-active'
+                    : 'glass-btn-secondary'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#E87935]" />
+                <span>Filters</span>
+                {activeFilterCount > 0 && (
+                  <span className="px-1.5 py-0.2 text-[10px] rounded-full bg-[#E87935] text-white font-bold leading-tight">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
             </div>
           </div>
         </div>
 
-        {/* ── Transactions List Section ─────────────────────────────── */}
-        <div className="pt-1">
-          {loading ? (
-            <div className="space-y-3">
-              {/* Mobile skeleton cards */}
-              <div className="md:hidden space-y-2.5">
-                <div className="h-20 bg-[#131316] rounded-xl border border-[#302B25] animate-pulse" />
-                <div className="h-20 bg-[#131316] rounded-xl border border-[#302B25] animate-pulse" />
-                <div className="h-20 bg-[#131316] rounded-xl border border-[#302B25] animate-pulse" />
-              </div>
-              {/* Desktop skeleton rows */}
-              <div className="hidden md:block overflow-x-auto rounded-xl border border-[#302B25]">
-                <table className="w-full">
-                  <tbody className="divide-y divide-[#302B25]/60">
-                    <TableRowSkeleton />
-                    <TableRowSkeleton />
-                    <TableRowSkeleton />
-                    <TableRowSkeleton />
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          ) : filtered.length === 0 ? (
-            <div className="text-center py-10 sm:py-12 px-4 border border-dashed border-[#302B25] rounded-2xl bg-[#131316]/50">
-              <Receipt className="w-8 h-8 text-[#6B665F] mx-auto mb-2" />
-              <p className="text-xs font-bold text-[#F5F1E8]">No records match your criteria</p>
-              <p className="text-[11px] text-[#A6A19A] max-w-xs mx-auto mt-1">
-                Try modifying your search keywords, period, category, or payment method filters.
-              </p>
-              {hasActiveFilters && (
+        {/* Small Active Filter Chips (only shown when filters are applied) */}
+        {activeFilterCount > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-[#5C6672] mr-0.5">Active:</span>
+            {appliedFilters.search && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/40">
+                &quot;{appliedFilters.search}&quot;
                 <button
-                  onClick={clearFilters}
-                  className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#D4AF72] bg-[#D4AF72]/10 hover:bg-[#D4AF72]/20 border border-[#D4AF72]/25 rounded-lg transition cursor-pointer"
+                  type="button"
+                  onClick={() => setSearchInput('')}
+                  aria-label="Remove search filter"
+                  className="cursor-pointer"
                 >
-                  Clear All Filters
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+            {(appliedFilters.startDate || appliedFilters.endDate) && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90">
+                {currentDateRangeLabel}
+                <button
+                  type="button"
+                  onClick={() =>
+                    removeAppliedFilterField((prev) => ({
+                      ...prev,
+                      datePreset: 'all',
+                      startDate: '',
+                      endDate: '',
+                    }))
+                  }
+                  aria-label="Remove date filter"
+                  className="cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+            {appliedFilters.type !== 'all' && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90 capitalize">
+                {appliedFilters.type}
+                <button
+                  type="button"
+                  onClick={() =>
+                    removeAppliedFilterField((prev) => ({ ...prev, type: 'all' }))
+                  }
+                  aria-label="Remove type filter"
+                  className="cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+            {appliedFilters.category !== 'all' && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90">
+                {appliedFilters.category}
+                <button
+                  type="button"
+                  onClick={() =>
+                    removeAppliedFilterField((prev) => ({ ...prev, category: 'all' }))
+                  }
+                  aria-label="Remove category filter"
+                  className="cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+            {appliedFilters.group !== 'all' && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90">
+                {appliedFilters.group === 'personal'
+                  ? 'Personal'
+                  : groups.find((g) => g._id === appliedFilters.group)?.title || 'Group'}
+                <button
+                  type="button"
+                  onClick={() =>
+                    removeAppliedFilterField((prev) => ({ ...prev, group: 'all' }))
+                  }
+                  aria-label="Remove group filter"
+                  className="cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+            {appliedFilters.paymentMethod !== 'all' && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90">
+                {appliedFilters.paymentMethod}
+                <button
+                  type="button"
+                  onClick={() =>
+                    removeAppliedFilterField((prev) => ({ ...prev, paymentMethod: 'all' }))
+                  }
+                  aria-label="Remove payment filter"
+                  className="cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+            {appliedFilters.tags.map((t) => (
+              <span
+                key={t}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/40"
+              >
+                #{t}
+                <button
+                  type="button"
+                  onClick={() => handleTableTagClick(t)}
+                  aria-label={`Remove tag ${t}`}
+                  className="cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+            {(appliedFilters.minAmount !== '' || appliedFilters.maxAmount !== '') && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90">
+                {appliedFilters.minAmount !== '' ? `₹${appliedFilters.minAmount}` : '₹0'}–
+                {appliedFilters.maxAmount !== '' ? `₹${appliedFilters.maxAmount}` : 'Any'}
+                <button
+                  type="button"
+                  onClick={() =>
+                    removeAppliedFilterField((prev) => ({
+                      ...prev,
+                      minAmount: '',
+                      maxAmount: '',
+                    }))
+                  }
+                  aria-label="Remove amount filter"
+                  className="cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handleResetAllFilters}
+              className="text-[11px] font-bold text-[#D94E5A] hover:underline px-1.5 py-0.5 cursor-pointer"
+            >
+              Reset All
+            </button>
+          </div>
+        )}
+
+        {/* API Error Banner */}
+        {(explorerError || contextError) && (
+          <div className="p-3 bg-[#D94E5A]/15 border border-[#D94E5A]/30 text-[#B42333] text-xs font-semibold rounded-xl flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{explorerError || contextError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                fetchExpenses(true);
+                fetchExplorer();
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white/75 rounded-lg text-[11px] font-bold cursor-pointer"
+            >
+              <RotateCw className="w-3 h-3" />
+              <span>Retry</span>
+            </button>
+          </div>
+        )}
+
+        {/* ── Results Table / Mobile Cards ───────────────────────────── */}
+        {isLoading && explorerRows.length === 0 ? (
+          <div className="space-y-3 py-2">
+            <TableRowSkeleton />
+            <TableRowSkeleton />
+            <TableRowSkeleton />
+          </div>
+        ) : explorerRows.length === 0 ? (
+          <div className="text-center py-10 px-4 rounded-2xl glass-secondary">
+            <Receipt className="w-8 h-8 text-[#7B8490] mx-auto mb-2" />
+            <p className="text-sm font-bold text-[#263238]">No matching transactions</p>
+            <p className="text-xs text-[#7B8490] max-w-md mx-auto mt-1">
+              {activeFilterCount > 0
+                ? 'No records matched your active filters. Try clearing or adjusting them.'
+                : 'Add your first transaction to start tracking your ledger.'}
+            </p>
+            <div className="mt-3.5 flex items-center justify-center gap-2">
+              {activeFilterCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleResetAllFilters}
+                  className="px-4 py-2 text-xs font-bold glass-btn-secondary rounded-xl cursor-pointer"
+                >
+                  Reset All Filters
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openCreateTransactionModal}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold glass-btn-primary rounded-xl cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Transaction</span>
                 </button>
               )}
             </div>
-          ) : (
-            <div className="space-y-4">
-              {/* ─────────────────────────────────────────────────────────────
-                  MOBILE CARD / LIST VIEW (Visible on screens < md)
-                  Optimized for 320px, 375px, 390px, 430px screens
-                  ───────────────────────────────────────────────────────────── */}
-              <div className="md:hidden space-y-3.5">
-                {groupedTransactions.map((group) => (
-                  <div key={`m-group-${group.dateKey}`} className="space-y-2">
-                    {/* Date Subheader Banner */}
-                    <div className="flex items-center justify-between px-3 py-1.5 bg-[#131316] rounded-xl border border-[#302B25] text-[11px] font-bold">
-                      <div className="flex items-center gap-1.5 text-[#F5F1E8] min-w-0">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF72] shrink-0" />
-                        <span className="truncate">{group.label}</span>
-                        <span className="text-[#6B665F] font-normal shrink-0">
-                          ({group.fullDate.toLocaleDateString('en-IN', { weekday: 'short' })})
-                        </span>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {/* Mobile Card View */}
+            <div className="md:hidden space-y-2.5">
+              {explorerRows.map((tx) => {
+                const isIncome = tx.type === 'income';
+                const txDate = new Date(tx.date || tx.createdAt);
+                const formattedDate = txDate.toLocaleDateString('en-IN', {
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
+                });
+                const currentGroupId =
+                  tx.group?._id || (typeof tx.group === 'string' ? tx.group : '');
+
+                return (
+                  <div
+                    key={`m-${tx._id}`}
+                    className="p-3.5 glass-secondary rounded-2xl space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <div
+                          className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
+                            isIncome
+                              ? 'bg-[#ECFDF5] text-[#1E8E5A] border-[#A7F3D0]'
+                              : 'bg-[#FEF2F2] text-[#D94E5A] border-[#FECACA]'
+                          }`}
+                        >
+                          {isIncome ? (
+                            <ArrowUpRight className="w-4 h-4" />
+                          ) : (
+                            <ArrowDownLeft className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-[#263238] text-xs leading-snug break-words">
+                            {tx.title}
+                          </p>
+                          <p className="text-[11px] text-[#7B8490] mt-0.5">{formattedDate}</p>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {group.dayTotalIncome > 0 && (
-                          <span className="text-[#2EB872] font-sans">
-                            +{formatINR(group.dayTotalIncome)}
-                          </span>
-                        )}
-                        {group.dayTotalExpense > 0 && (
-                          <span className="text-[#E05263] font-sans">
-                            -{formatINR(group.dayTotalExpense)}
-                          </span>
-                        )}
-                      </div>
+                      <span
+                        className={`font-black text-xs font-sans tracking-tight shrink-0 ${
+                          isIncome ? 'text-[#1E8E5A]' : 'text-[#263238]'
+                        }`}
+                      >
+                        {isIncome ? '+' : '-'}
+                        {formatINR(tx.amount)}
+                      </span>
                     </div>
 
-                    {/* Transaction Cards */}
-                    <div className="space-y-2">
-                      {group.items.map((tx) => {
-                        const isIncome = tx.type === 'income';
+                    {tx.note && (
+                      <p className="text-[11px] text-[#5C6672] bg-white/45 px-2.5 py-1 rounded-lg">
+                        {tx.note}
+                      </p>
+                    )}
 
-                        return (
-                          <div
-                            key={`m-card-${tx._id}`}
-                            className="p-3 bg-[#131316] rounded-xl border border-[#302B25] hover:border-[#D4AF72]/30 transition space-y-2.5"
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/75 text-[#263238] border border-white/90 font-medium">
+                        <Tag className="w-2.5 h-2.5 text-[#E87935]" />
+                        {tx.category || 'General'}
+                      </span>
+
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-semibold ${getPaymentBadge(
+                          tx.paymentMethod
+                        )}`}
+                      >
+                        <CreditCard className="w-2.5 h-2.5" />
+                        {tx.paymentMethod || 'Other'}
+                      </span>
+
+                      {tx.group ? (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold border"
+                          style={{
+                            backgroundColor: tx.group.color ? `${tx.group.color}15` : '#FFF4EA',
+                            color: tx.group.color || '#C85D1A',
+                            borderColor: tx.group.color ? `${tx.group.color}35` : '#F2A65A55',
+                          }}
+                        >
+                          <Users className="w-2.5 h-2.5" />
+                          {tx.group.title}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/55 text-[#5C6672] border border-white/80 font-medium">
+                          Personal
+                        </span>
+                      )}
+
+                      {Array.isArray(tx.tags) &&
+                        tx.tags.map((t) => (
+                          <span
+                            key={t}
+                            className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/40 font-semibold"
                           >
-                            {/* Card Top: Icon, Title & Amount */}
-                            <div className="flex items-start justify-between gap-2.5">
-                              <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                                <div
-                                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border mt-0.5 ${
-                                    isIncome
-                                      ? 'bg-[#2EB872]/10 text-[#2EB872] border-[#2EB872]/25'
-                                      : 'bg-[#E05263]/10 text-[#E05263] border-[#E05263]/25'
-                                  }`}
-                                >
-                                  {isIncome ? (
-                                    <ArrowUpRight className="w-3.5 h-3.5" />
-                                  ) : (
-                                    <ArrowDownLeft className="w-3.5 h-3.5" />
-                                  )}
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <p className="font-bold text-[#F5F1E8] text-xs leading-snug break-words">
-                                    {tx.title}
-                                  </p>
-                                  {tx.note && (
-                                    <p className="text-[11px] text-[#A6A19A] mt-0.5 break-words line-clamp-2">
-                                      {tx.note}
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
+                            #{t}
+                          </span>
+                        ))}
+                    </div>
 
-                              <div className="text-right shrink-0">
-                                <span
-                                  className={`font-black text-xs sm:text-sm font-sans tracking-tight block ${
-                                    isIncome ? 'text-[#2EB872]' : 'text-[#F5F1E8]'
-                                  }`}
-                                >
-                                  {isIncome ? '+' : '-'}
-                                  {formatINR(tx.amount)}
-                                </span>
-                              </div>
-                            </div>
+                    <div className="pt-2 border-t border-white/60 flex items-center justify-between gap-2">
+                      <select
+                        value={currentGroupId}
+                        onChange={(e) => handleGroupReassign(tx._id, e.target.value)}
+                        disabled={reassigningId === tx._id}
+                        aria-label={`Assign group for ${tx.title}`}
+                        className="text-[11px] glass-input rounded-lg px-2 py-1 text-[#263238] max-w-[135px] truncate cursor-pointer"
+                      >
+                        <option value="">Personal</option>
+                        {groups.map((g) => (
+                          <option key={g._id} value={g._id}>
+                            {g.title}
+                          </option>
+                        ))}
+                      </select>
 
-                            {/* Card Middle: Badges (Group, Category, Payment Channel) */}
-                            <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
-                              {/* Group Badge */}
-                              {tx.group ? (
-                                <span
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-bold border shrink-0"
-                                  style={{
-                                    backgroundColor: tx.group.color ? `${tx.group.color}15` : '#D4AF7215',
-                                    color: tx.group.color || '#D4AF72',
-                                    borderColor: tx.group.color ? `${tx.group.color}35` : '#D4AF7235',
-                                  }}
-                                >
-                                  <Users className="w-2.5 h-2.5 shrink-0" />
-                                  <span className="truncate max-w-[110px]">{tx.group.title}</span>
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[#6B665F] bg-[#1E1E23] border border-[#302B25] shrink-0 font-medium">
-                                  Personal
-                                </span>
-                              )}
-
-                              {/* Category Badge */}
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1E1E23] text-[#F5F1E8] border border-[#302B25] font-medium shrink-0">
-                                <Tag className="w-2.5 h-2.5 text-[#D4AF72] shrink-0" />
-                                <span className="truncate max-w-[100px]">{tx.category || 'General'}</span>
-                              </span>
-
-                              {/* Payment Channel Badge */}
-                              <span
-                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-semibold shrink-0 ${getPaymentBadge(
-                                  tx.paymentMethod
-                                )}`}
-                              >
-                                <CreditCard className="w-2.5 h-2.5 opacity-80 shrink-0" />
-                                <span className="truncate max-w-[90px]">{tx.paymentMethod || 'Other'}</span>
-                              </span>
-                            </div>
-
-                            {/* Card Footer: Touch-Friendly Group Reassign & Delete */}
-                            <div className="flex items-center justify-between pt-2 border-t border-[#302B25]/60 text-[11px]">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="text-[#A6A19A] text-[10px] uppercase font-bold shrink-0">
-                                  Group:
-                                </span>
-                                <select
-                                  value={tx.group?._id || ''}
-                                  onChange={(e) => handleReassignGroup(tx._id, e.target.value)}
-                                  disabled={reassigningId === tx._id}
-                                  className="text-[11px] bg-[#1E1E23] border border-[#302B25] rounded-lg px-2 py-1 text-[#F5F1E8] focus:border-[#D4AF72] outline-none cursor-pointer max-w-[130px] truncate"
-                                >
-                                  <option value="">Personal</option>
-                                  {groups.map((g) => (
-                                    <option key={g._id} value={g._id} className="bg-[#17171B] text-[#F5F1E8]">
-                                      {g.title}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              <button
-                                type="button"
-                                onClick={() => handleDelete(tx._id)}
-                                disabled={deletingId === tx._id}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#E05263] bg-[#E05263]/10 hover:bg-[#E05263]/20 active:bg-[#E05263]/30 border border-[#E05263]/25 rounded-lg transition-colors cursor-pointer shrink-0"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>Delete</span>
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setViewingTx(tx)}
+                          aria-label={`View ${tx.title}`}
+                          className="p-1.5 glass-btn-secondary rounded-lg text-[#525E6B] hover:text-[#1F2933] cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditTransactionModal(tx)}
+                          aria-label={`Edit ${tx.title}`}
+                          className="p-1.5 rounded-lg text-[#C85D1A] bg-[#FFF4EA] border border-[#F2A65A]/40 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(tx._id)}
+                          disabled={deletingId === tx._id}
+                          aria-label={`Delete ${tx.title}`}
+                          className="p-1.5 rounded-lg text-[#D94E5A] bg-[#D94E5A]/10 border border-[#D94E5A]/25 cursor-pointer disabled:opacity-40"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
+                );
+              })}
+            </div>
 
-              {/* ─────────────────────────────────────────────────────────────
-                  DESKTOP TABLE VIEW (Visible on screens >= md)
-                  High density tabular layout with full hover controls
-                  ───────────────────────────────────────────────────────────── */}
-              <div className="hidden md:block overflow-x-auto rounded-xl border border-[#302B25]">
-                <table className="w-full text-left border-collapse min-w-[620px]">
-                  <thead>
-                    <tr className="bg-[#131316] text-[#A6A19A] border-b border-[#302B25] text-[11px] font-bold uppercase tracking-wider">
-                      <th className="py-3 px-4">Transaction / Group</th>
-                      <th className="py-3 px-4">Category</th>
-                      <th className="py-3 px-4">Payment Channel</th>
-                      <th className="py-3 px-4 text-right">Amount</th>
-                      <th className="py-3 px-3 text-center w-12">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#302B25]/60 text-xs">
-                    {groupedTransactions.map((group) => (
-                      <tr key={`group-${group.dateKey}`} className="contents">
-                        {/* Date Group Subheader */}
-                        <td colSpan={5} className="bg-[#131316]/90 px-4 py-2 border-y border-[#302B25]">
-                          <div className="flex items-center justify-between text-[11px] font-bold text-[#A6A19A]">
-                            <span className="flex items-center gap-1.5 text-[#F5F1E8]">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF72]" />
-                              <span>{group.label}</span>
-                              <span className="text-[#6B665F] font-normal">
-                                ({group.fullDate.toLocaleDateString('en-IN', { weekday: 'short' })})
-                              </span>
-                            </span>
-                            <div className="flex items-center gap-3">
-                              {group.dayTotalIncome > 0 && (
-                                <span className="text-[#2EB872]">
-                                  +{formatINR(group.dayTotalIncome)}
-                                </span>
+            {/* Desktop Table View */}
+            <div className="hidden md:block overflow-x-auto rounded-2xl border border-white/80 bg-white/45 backdrop-blur-sm">
+              <table className="w-full text-left border-collapse min-w-[780px]">
+                <thead>
+                  <tr className="bg-white/60 text-[#525E6B] border-b border-[#263238]/[0.08] text-[11px] font-bold uppercase tracking-wider">
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Transaction &amp; Tags</th>
+                    <th className="py-3 px-4">Category</th>
+                    <th className="py-3 px-4">Group</th>
+                    <th className="py-3 px-4">Payment</th>
+                    <th className="py-3 px-4 text-right">Amount</th>
+                    <th className="py-3 px-3 text-center w-28">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#263238]/[0.06] text-xs">
+                  {explorerRows.map((tx) => {
+                    const isIncome = tx.type === 'income';
+                    const txDate = new Date(tx.date || tx.createdAt);
+                    const formattedDate = txDate.toLocaleDateString('en-IN', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                    });
+                    const currentGroupId =
+                      tx.group?._id || (typeof tx.group === 'string' ? tx.group : '');
+
+                    return (
+                      <tr
+                        key={tx._id}
+                        className="hover:bg-white/65 transition-colors duration-150"
+                      >
+                        <td className="py-3 px-4 whitespace-nowrap text-[#525E6B] font-medium">
+                          {formattedDate}
+                        </td>
+
+                        <td className="py-3 px-4 max-w-[260px]">
+                          <div className="flex items-start gap-2.5">
+                            <div
+                              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border mt-0.5 ${
+                                isIncome
+                                  ? 'bg-[#ECFDF5] text-[#1E8E5A] border-[#A7F3D0]'
+                                  : 'bg-[#FEF2F2] text-[#D94E5A] border-[#FECACA]'
+                              }`}
+                            >
+                              {isIncome ? (
+                                <ArrowUpRight className="w-3.5 h-3.5" />
+                              ) : (
+                                <ArrowDownLeft className="w-3.5 h-3.5" />
                               )}
-                              {group.dayTotalExpense > 0 && (
-                                <span className="text-[#E05263]">
-                                  -{formatINR(group.dayTotalExpense)}
-                                </span>
+                            </div>
+                            <div className="min-w-0">
+                              <p className="font-bold text-[#263238] truncate text-xs sm:text-sm">
+                                {tx.title}
+                              </p>
+                              {tx.note && (
+                                <p className="text-[11px] text-[#7B8490] truncate">
+                                  {tx.note}
+                                </p>
+                              )}
+                              {Array.isArray(tx.tags) && tx.tags.length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {tx.tags.map((t) => (
+                                    <button
+                                      key={t}
+                                      type="button"
+                                      onClick={() => handleTableTagClick(t)}
+                                      className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/40 hover:bg-[#FFEAD5] cursor-pointer"
+                                    >
+                                      #{t}
+                                    </button>
+                                  ))}
+                                </div>
                               )}
                             </div>
                           </div>
                         </td>
 
-                        {/* Grouped Transactions Rows */}
-                        {group.items.map((tx) => {
-                          const isIncome = tx.type === 'income';
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-white/75 text-[#263238] border border-white/90">
+                            <Tag className="w-3 h-3 text-[#E87935]" />
+                            {tx.category || 'General'}
+                          </span>
+                        </td>
 
-                          return (
-                            <tr
-                              key={tx._id}
-                              className="hover:bg-[#1E1E23]/60 transition-colors group"
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <select
+                            value={currentGroupId}
+                            onChange={(e) => handleGroupReassign(tx._id, e.target.value)}
+                            disabled={reassigningId === tx._id}
+                            aria-label={`Assign group for ${tx.title}`}
+                            className="text-[11px] glass-input rounded-lg px-2 py-1 text-[#263238] max-w-[140px] truncate cursor-pointer"
+                          >
+                            <option value="">Personal</option>
+                            {groups.map((g) => (
+                              <option key={g._id} value={g._id}>
+                                {g.title}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold ${getPaymentBadge(
+                              tx.paymentMethod
+                            )}`}
+                          >
+                            <CreditCard className="w-3 h-3 opacity-80" />
+                            <span>{tx.paymentMethod || 'Other'}</span>
+                          </span>
+                        </td>
+
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <span
+                            className={`font-black text-sm font-sans tracking-tight ${
+                              isIncome ? 'text-[#1E8E5A]' : 'text-[#263238]'
+                            }`}
+                          >
+                            {isIncome ? '+' : '-'}
+                            {formatINR(tx.amount)}
+                          </span>
+                        </td>
+
+                        <td className="py-3 px-3 text-center whitespace-nowrap">
+                          <div className="inline-flex items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setViewingTx(tx)}
+                              title="View details"
+                              aria-label={`View ${tx.title}`}
+                              className="p-1.5 text-[#7B8490] hover:text-[#1F2933] hover:bg-white/75 rounded-lg transition-colors cursor-pointer"
                             >
-                              <td className="py-3.5 px-4">
-                                <div className="flex items-center gap-3">
-                                  <div
-                                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
-                                      isIncome
-                                        ? 'bg-[#2EB872]/10 text-[#2EB872] border-[#2EB872]/25'
-                                        : 'bg-[#E05263]/10 text-[#E05263] border-[#E05263]/25'
-                                    }`}
-                                  >
-                                    {isIncome ? (
-                                      <ArrowUpRight className="w-4 h-4" />
-                                    ) : (
-                                      <ArrowDownLeft className="w-4 h-4" />
-                                    )}
-                                  </div>
-                                  <div className="min-w-0">
-                                    <p className="font-bold text-[#F5F1E8] truncate text-xs sm:text-sm">
-                                      {tx.title}
-                                    </p>
-                                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                                      {tx.note && (
-                                        <span className="text-[11px] text-[#A6A19A] truncate max-w-[200px]">
-                                          {tx.note}
-                                        </span>
-                                      )}
-
-                                      {/* Group Badge & Reassign Dropdown */}
-                                      <div className="flex items-center gap-1">
-                                        {tx.group ? (
-                                          <span
-                                            className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.2 rounded border"
-                                            style={{
-                                              backgroundColor: tx.group.color ? `${tx.group.color}15` : '#D4AF7215',
-                                              color: tx.group.color || '#D4AF72',
-                                              borderColor: tx.group.color ? `${tx.group.color}35` : '#D4AF7235',
-                                            }}
-                                          >
-                                            <Users className="w-2.5 h-2.5" />
-                                            {tx.group.title}
-                                          </span>
-                                        ) : (
-                                          <span className="text-[10px] text-[#6B665F]">Personal</span>
-                                        )}
-
-                                        {/* Quick group reassignment select */}
-                                        <select
-                                          value={tx.group?._id || ''}
-                                          onChange={(e) => handleReassignGroup(tx._id, e.target.value)}
-                                          disabled={reassigningId === tx._id}
-                                          title="Change group assignment"
-                                          className="opacity-0 group-hover:opacity-100 transition-opacity text-[10px] bg-[#1E1E23] border border-[#302B25] rounded px-1 py-0.5 text-[#A6A19A] hover:text-[#F5F1E8] cursor-pointer"
-                                        >
-                                          <option value="">Move to Personal</option>
-                                          {groups.map((g) => (
-                                            <option key={g._id} value={g._id} className="bg-[#17171B] text-[#F5F1E8]">
-                                              Assign: {g.title}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      </div>
-                                    </div>
-                                  </div>
-                                </div>
-                              </td>
-
-                              <td className="py-3.5 px-4">
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1E1E23] text-[#F5F1E8] border border-[#302B25] text-xs font-medium">
-                                  <Tag className="w-3 h-3 text-[#D4AF72]" />
-                                  {tx.category || 'General'}
-                                </span>
-                              </td>
-
-                              <td className="py-3.5 px-4">
-                                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold ${getPaymentBadge(tx.paymentMethod)}`}>
-                                  <CreditCard className="w-3 h-3 opacity-80" />
-                                  <span>{tx.paymentMethod || 'Other'}</span>
-                                </span>
-                              </td>
-
-                              <td className="py-3.5 px-4 text-right">
-                                <span
-                                  className={`font-black text-xs sm:text-sm font-sans tracking-tight ${
-                                    isIncome ? 'text-[#2EB872]' : 'text-[#F5F1E8]'
-                                  }`}
-                                >
-                                  {isIncome ? '+' : '-'}
-                                  {formatINR(tx.amount)}
-                                </span>
-                              </td>
-
-                              <td className="py-3.5 px-3 text-center">
-                                <button
-                                  onClick={() => handleDelete(tx._id)}
-                                  disabled={deletingId === tx._id}
-                                  title="Delete transaction"
-                                  className="p-1.5 text-[#6B665F] hover:text-[#E05263] hover:bg-[#E05263]/10 rounded-lg transition-colors border border-transparent hover:border-[#E05263]/25 disabled:opacity-40 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditTransactionModal(tx)}
+                              title="Edit transaction"
+                              aria-label={`Edit ${tx.title}`}
+                              className="p-1.5 text-[#7B8490] hover:text-[#E87935] hover:bg-[#FFF4EA] rounded-lg transition-colors cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(tx._id)}
+                              disabled={deletingId === tx._id}
+                              title="Delete transaction"
+                              aria-label={`Delete ${tx.title}`}
+                              className="p-1.5 text-[#7B8490] hover:text-[#D94E5A] hover:bg-[#D94E5A]/10 rounded-lg transition-colors disabled:opacity-40 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
 
-              {/* ── Polished Responsive Obsidian Gold Pagination Bar ──────── */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#302B25]/60 text-xs text-[#A6A19A]">
-                <div className="text-center sm:text-left text-[11px] sm:text-xs">
-                  Showing{' '}
-                  <span className="font-bold text-[#F5F1E8]">{filtered.length > 0 ? startIndex + 1 : 0}</span> to{' '}
-                  <span className="font-bold text-[#F5F1E8]">
-                    {Math.min(startIndex + PAGE_SIZE, filtered.length)}
-                  </span>{' '}
-                  of <span className="font-bold text-[#F5F1E8]">{filtered.length}</span> records
+            {/* Pagination Bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 text-xs text-[#5C6672]">
+              <span>
+                Showing{' '}
+                <strong className="text-[#263238]">
+                  {(pagination.page - 1) * pagination.limit + 1}
+                </strong>
+                –
+                <strong className="text-[#263238]">
+                  {Math.min(pagination.page * pagination.limit, pagination.total)}
+                </strong>{' '}
+                of <strong className="text-[#263238]">{pagination.total}</strong> matching
+                transactions
+              </span>
+
+              {pagination.totalPages > 1 && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={currentPage <= 1}
+                    className="px-3 py-1.5 glass-btn-secondary rounded-xl font-semibold disabled:opacity-40 cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Prev</span>
+                  </button>
+                  <span className="px-2.5 font-semibold text-[#263238]">
+                    Page {pagination.page} / {pagination.totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCurrentPage((p) => Math.min(pagination.totalPages, p + 1))
+                    }
+                    disabled={currentPage >= pagination.totalPages}
+                    className="px-3 py-1.5 glass-btn-secondary rounded-xl font-semibold disabled:opacity-40 cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ── Desktop Portalized Anchored Liquid Glass Popover & Backdrop ── */}
+      {isFilterPopupOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            <div
+              className="hidden md:block fixed inset-0 z-40 glass-modal-backdrop glass-filter-popover-backdrop transition-opacity"
+              onClick={() => dismissFilterPopup(false)}
+              aria-hidden="true"
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Explorer Filters"
+              style={{
+                top: `${desktopPopoverPos.top}px`,
+                right: `${desktopPopoverPos.right}px`,
+                maxHeight: `${desktopPopoverPos.maxHeight}px`,
+              }}
+              className="hidden md:flex flex-col fixed z-50 w-[min(90vw,680px)] glass-modal rounded-3xl overflow-hidden animate-scale-in"
+            >
+              <form onSubmit={handleApplyFilters} className="flex flex-col min-h-0 flex-1">
+                <div className="px-5 py-3.5 glass-modal-header flex items-center justify-between shrink-0">
+                  <div className="flex items-center gap-2">
+                    <SlidersHorizontal className="w-4 h-4 text-[#E87935]" />
+                    <h3 className="font-bold text-sm text-[#1F2933]">Filter Transactions</h3>
+                    {hasUnappliedDraftChanges && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/45">
+                        Draft not applied
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => dismissFilterPopup(true)}
+                    aria-label="Close filter popup"
+                    className="w-8 h-8 rounded-xl glass-btn-secondary flex items-center justify-center text-[#525E6B] hover:text-[#1F2933] cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
 
-                {totalPages > 1 && (
-                  <div className="flex items-center justify-center gap-1.5 self-center sm:self-auto">
-                    {/* Previous Button */}
+                <div className="p-5 overflow-y-auto flex-1">{renderFilterSections('desk')}</div>
+
+                {/* 8. Reset All & Apply Filters */}
+                <div className="px-5 py-3.5 glass-modal-footer flex items-center justify-between gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleResetAllFilters}
+                    className="px-4 py-2 text-xs font-semibold glass-btn-secondary rounded-xl cursor-pointer"
+                  >
+                    Reset All
+                  </button>
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                      disabled={safeCurrentPage === 1}
-                      className="px-2.5 py-1.5 bg-[#1E1E23] hover:bg-[#25252B] active:bg-[#1E1E23] text-[#F5F1E8] border border-[#302B25] rounded-xl transition disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 font-semibold cursor-pointer text-xs"
+                      onClick={() => dismissFilterPopup(true)}
+                      className="px-3.5 py-2 text-xs font-semibold text-[#525E6B] hover:text-[#1F2933] rounded-xl cursor-pointer"
                     >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Prev</span>
+                      Close
                     </button>
+                    <button
+                      type="submit"
+                      disabled={Boolean(draftValidationError)}
+                      className="px-5 py-2 text-xs font-bold glass-btn-primary rounded-xl cursor-pointer disabled:opacity-45"
+                    >
+                      Apply Filters
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </>,
+          document.body
+        )}
 
-                    {/* Mobile Page Indicator (compact) */}
-                    <div className="sm:hidden px-3 py-1 bg-[#131316] border border-[#302B25] rounded-lg text-xs font-bold text-[#D4AF72]">
-                      Page {safeCurrentPage} / {totalPages}
-                    </div>
+      {/* ── Mobile Liquid Glass Bottom Sheet / Drawer (375px Safe) ───── */}
+      {isFilterPopupOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-50 flex items-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Filter transactions"
+        >
+          <div
+            className="fixed inset-0 glass-modal-backdrop"
+            onClick={() => dismissFilterPopup(false)}
+          />
+          <form
+            onSubmit={handleApplyFilters}
+            className="relative z-10 w-full max-w-full overflow-x-hidden glass-modal rounded-t-3xl max-h-[86dvh] flex flex-col animate-fade-in-up"
+          >
+            <div className="px-5 py-4 glass-modal-header flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <SlidersHorizontal className="w-4 h-4 text-[#E87935] shrink-0" />
+                <h3 className="font-bold text-sm text-[#1F2933] truncate">Filter Transactions</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => dismissFilterPopup(true)}
+                aria-label="Close filters"
+                className="w-8 h-8 rounded-xl glass-btn-secondary flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto flex-1">{renderFilterSections('mob')}</div>
+            <div className="px-4 py-3.5 glass-modal-footer flex items-center justify-between gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleResetAllFilters}
+                className="px-3.5 py-2 text-xs font-semibold glass-btn-secondary rounded-xl cursor-pointer"
+              >
+                Reset All
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => dismissFilterPopup(true)}
+                  className="px-3 py-2 text-xs font-semibold text-[#525E6B] hover:text-[#1F2933] rounded-xl cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={Boolean(draftValidationError)}
+                  className="px-4 py-2 text-xs font-bold glass-btn-primary rounded-xl cursor-pointer disabled:opacity-45"
+                >
+                  Apply Filters
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
 
-                    {/* Desktop Numbered Buttons (hidden on mobile, visible on sm and up) */}
-                    <div className="hidden sm:flex items-center gap-1">
-                      {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-                        <button
-                          key={pageNum}
-                          onClick={() => setCurrentPage(pageNum)}
-                          className={`w-7 h-7 rounded-lg text-xs font-bold transition flex items-center justify-center cursor-pointer ${
-                            safeCurrentPage === pageNum
-                              ? 'bg-[#D4AF72] text-[#0B0B0D] shadow-xs'
-                              : 'bg-[#131316] text-[#A6A19A] hover:text-[#F5F1E8] hover:bg-[#1E1E23] border border-[#302B25]'
-                          }`}
+      {/* ── Transaction Detail View Modal ──────────────────────────── */}
+      {viewingTx && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Transaction details"
+        >
+          <div
+            className="fixed inset-0 glass-modal-backdrop"
+            onClick={() => setViewingTx(null)}
+          />
+          <div className="relative z-10 w-full max-w-md glass-modal rounded-3xl overflow-hidden animate-scale-in">
+            <div className="px-5 py-4 glass-modal-header flex items-center justify-between">
+              <h3 className="font-bold text-sm text-[#1F2933]">Transaction Details</h3>
+              <button
+                type="button"
+                onClick={() => setViewingTx(null)}
+                aria-label="Close details"
+                className="w-8 h-8 rounded-xl glass-btn-secondary flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-base text-[#1F2933]">{viewingTx.title}</span>
+                <span
+                  className={`font-black text-base ${
+                    viewingTx.type === 'income' ? 'text-[#1E8E5A]' : 'text-[#D94E5A]'
+                  }`}
+                >
+                  {viewingTx.type === 'income' ? '+' : '-'}
+                  {formatINR(viewingTx.amount)}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 p-3 glass-secondary rounded-2xl">
+                <div>
+                  <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Type</span>
+                  <span className="font-semibold capitalize text-[#1F2933]">{viewingTx.type}</span>
+                </div>
+                <div>
+                  <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Date</span>
+                  <span className="font-semibold text-[#1F2933]">
+                    {new Date(viewingTx.date || viewingTx.createdAt).toLocaleDateString('en-IN', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                    })}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Category</span>
+                  <span className="font-semibold text-[#1F2933]">{viewingTx.category}</span>
+                </div>
+                <div>
+                  <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Payment</span>
+                  <span className="font-semibold text-[#1F2933]">
+                    {viewingTx.paymentMethod || 'Other'}
+                  </span>
+                </div>
+                <div className="col-span-2">
+                  <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Group</span>
+                  <span className="font-semibold text-[#1F2933]">
+                    {viewingTx.group?.title || 'Personal Transaction'}
+                  </span>
+                </div>
+                {viewingTx.note && (
+                  <div className="col-span-2">
+                    <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Notes</span>
+                    <span className="text-[#1F2933]">{viewingTx.note}</span>
+                  </div>
+                )}
+                {Array.isArray(viewingTx.tags) && viewingTx.tags.length > 0 && (
+                  <div className="col-span-2">
+                    <span className="block text-[10px] font-bold text-[#7B8490] uppercase mb-1">
+                      Tags
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {viewingTx.tags.map((t) => (
+                        <span
+                          key={t}
+                          className="px-2 py-0.5 rounded-md bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/40 font-semibold"
                         >
-                          {pageNum}
-                        </button>
+                          #{t}
+                        </span>
                       ))}
                     </div>
-
-                    {/* Next Button */}
-                    <button
-                      type="button"
-                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                      disabled={safeCurrentPage === totalPages}
-                      className="px-2.5 py-1.5 bg-[#1E1E23] hover:bg-[#25252B] active:bg-[#1E1E23] text-[#F5F1E8] border border-[#302B25] rounded-xl transition disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 font-semibold cursor-pointer text-xs"
-                    >
-                      <span className="hidden sm:inline">Next</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
                   </div>
                 )}
               </div>
             </div>
-          )}
+            <div className="px-5 py-3.5 glass-modal-footer flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = viewingTx;
+                  setViewingTx(null);
+                  openEditTransactionModal(target);
+                }}
+                className="px-4 py-2 text-xs font-bold glass-btn-primary rounded-xl cursor-pointer inline-flex items-center gap-1.5"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Edit</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewingTx(null)}
+                className="px-4 py-2 text-xs font-semibold glass-btn-secondary rounded-xl cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
-
-      {/* ── Global Export PDF Modal Connected with active filters ── */}
-      <ExportPdfModal
-        isOpen={isExportModalOpen}
-        onClose={() => setIsExportModalOpen(false)}
-        allTransactions={transactions}
-        groups={groups}
-        user={user}
-        defaultPreset={exportPreset}
-        initialStartDate={exportStartDate}
-        initialEndDate={exportEndDate}
-        pageFilters={{
-          type: filterType,
-          category: selectedCategory,
-          paymentMethod: selectedPaymentMethod,
-          search: search,
-          group: selectedGroupFilter,
-        }}
-        currentFilterLabel={currentFilterLabel}
-        filterDetails={filterDetailsText}
-      />
+      )}
     </div>
   );
 }

@@ -19,10 +19,11 @@ import {
   X,
   ChevronDown,
   ChevronUp,
+  Pencil,
 } from 'lucide-react';
 
 const PRESET_COLORS = [
-  { name: 'Gold', hex: '#D4AF72' },
+  { name: 'Gold', hex: '#E87935' },
   { name: 'Indigo', hex: '#6366f1' },
   { name: 'Sky', hex: '#0ea5e9' },
   { name: 'Emerald', hex: '#10b981' },
@@ -43,6 +44,7 @@ export default function GroupsPage() {
     deleteGroup,
     updateTransactionGroup,
     deleteTransaction,
+    openEditTransactionModal,
   } = useExpenses();
 
   // Active view & modals state
@@ -232,74 +234,74 @@ export default function GroupsPage() {
       {/* ── KPI Summary Ribbon ────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 items-stretch">
         {/* Total Groups */}
-        <div className="p-4 sm:p-5 bg-[#17171B] rounded-2xl border border-[#302B25] shadow-xs minimal-card">
-          <span className="block text-[11px] font-bold text-[#A6A19A] uppercase tracking-wider">
+        <div className="p-4 sm:p-5 glass-primary rounded-2xl minimal-card">
+          <span className="block text-[11px] font-bold text-[#5C6672] uppercase tracking-wider">
             Total Groups
           </span>
-          <div className="text-xl sm:text-2xl font-black text-[#F5F1E8] mt-1 tracking-tight font-sans">
+          <div className="text-xl sm:text-2xl font-black text-[#263238] mt-1 tracking-tight font-sans">
             {groups.length}
           </div>
-          <span className="text-[11px] text-[#A6A19A] font-medium block mt-0.5">
+          <span className="text-[11px] text-[#5C6672] font-medium block mt-0.5">
             {totalGroupCount} total transactions
           </span>
         </div>
 
         {/* Total Group Expenses */}
-        <div className="p-4 sm:p-5 bg-[#17171B] rounded-2xl border border-[#302B25] shadow-xs minimal-card">
-          <span className="block text-[11px] font-bold text-[#A6A19A] uppercase tracking-wider">
+        <div className="p-4 sm:p-5 glass-primary rounded-2xl minimal-card">
+          <span className="block text-[11px] font-bold text-[#5C6672] uppercase tracking-wider">
             Total Group Spend
           </span>
-          <div className="text-xl sm:text-2xl font-black text-[#E05263] mt-1 tracking-tight font-sans">
+          <div className="text-xl sm:text-2xl font-black text-[#D94E5A] mt-1 tracking-tight font-sans">
             -{formatINR(totalGroupExpense)}
           </div>
-          <span className="text-[11px] text-[#E05263]/80 font-medium block mt-0.5">
+          <span className="text-[11px] text-[#D94E5A]/80 font-medium block mt-0.5">
             Outflow across all groups
           </span>
         </div>
 
         {/* Total Group Inflow */}
-        <div className="p-4 sm:p-5 bg-[#17171B] rounded-2xl border border-[#302B25] shadow-xs minimal-card">
-          <span className="block text-[11px] font-bold text-[#A6A19A] uppercase tracking-wider">
+        <div className="p-4 sm:p-5 glass-primary rounded-2xl minimal-card">
+          <span className="block text-[11px] font-bold text-[#5C6672] uppercase tracking-wider">
             Total Group Inflow
           </span>
-          <div className="text-xl sm:text-2xl font-black text-[#2EB872] mt-1 tracking-tight font-sans">
+          <div className="text-xl sm:text-2xl font-black text-[#1E8E5A] mt-1 tracking-tight font-sans">
             +{formatINR(totalGroupIncome)}
           </div>
-          <span className="text-[11px] text-[#2EB872]/80 font-medium block mt-0.5">
+          <span className="text-[11px] text-[#1E8E5A]/80 font-medium block mt-0.5">
             Shared contributions
           </span>
         </div>
 
         {/* Net Balance */}
-        <div className="p-4 sm:p-5 bg-[#17171B] rounded-2xl border border-[#302B25] shadow-xs minimal-card">
-          <span className="block text-[11px] font-bold text-[#A6A19A] uppercase tracking-wider">
+        <div className="p-4 sm:p-5 glass-primary rounded-2xl minimal-card">
+          <span className="block text-[11px] font-bold text-[#5C6672] uppercase tracking-wider">
             Net Group Balance
           </span>
           <div
             className={`text-xl sm:text-2xl font-black mt-1 tracking-tight font-sans ${
-              totalGroupNet >= 0 ? 'text-[#2EB872]' : 'text-[#E05263]'
+              totalGroupNet >= 0 ? 'text-[#1E8E5A]' : 'text-[#D94E5A]'
             }`}
           >
             {formatINR(totalGroupNet)}
           </div>
-          <span className="text-[11px] text-[#A6A19A] font-medium block mt-0.5">
+          <span className="text-[11px] text-[#5C6672] font-medium block mt-0.5">
             Aggregate net balance
           </span>
         </div>
       </div>
 
       {/* ── Main Section Card ─────────────────────────────────────────── */}
-      <div className="bg-[#17171B] rounded-2xl border border-[#302B25] p-5 sm:p-6 shadow-xs minimal-card space-y-6">
+      <div className="glass-primary rounded-2xl p-5 sm:p-6 shadow-xs minimal-card space-y-6">
         {/* Header & Controls */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#302B25]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#263238]/[0.10]">
           <div>
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-xl bg-[#D4AF72]/15 text-[#D4AF72] flex items-center justify-center border border-[#D4AF72]/30 shrink-0">
+              <div className="w-8 h-8 rounded-xl bg-[#FFF4EA] text-[#E87935] flex items-center justify-center border border-[#F2A65A]/40 shrink-0">
                 <Users className="w-4 h-4" />
               </div>
-              <h2 className="text-base sm:text-lg font-bold text-[#F5F1E8]">Expense Groups</h2>
+              <h2 className="text-base sm:text-lg font-bold text-[#263238]">Expense Groups</h2>
             </div>
-            <p className="text-xs text-[#A6A19A] mt-0.5">
+            <p className="text-xs text-[#5C6672] mt-0.5">
               Organize trips, parties, and events with isolated ledgers without splitting accounts
             </p>
           </div>
@@ -309,9 +311,9 @@ export default function GroupsPage() {
               <button
                 type="button"
                 onClick={() => handleExportGroup('all')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#1E1E23] hover:bg-[#25252B] active:bg-[#1E1E23] text-[#F5F1E8] text-xs font-semibold rounded-xl transition cursor-pointer border border-[#302B25] hover:border-[#D4AF72]/40 shrink-0 shadow-xs"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#F7F5F1] hover:bg-[#EFECE6] active:bg-[#F7F5F1] text-[#263238] text-xs font-semibold rounded-xl transition cursor-pointer border border-[#263238]/[0.10] hover:border-[#F2A65A]/50 shrink-0 shadow-xs"
               >
-                <FileDown className="w-3.5 h-3.5 text-[#D4AF72]" />
+                <FileDown className="w-3.5 h-3.5 text-[#E87935]" />
                 <span>Export PDF</span>
               </button>
             )}
@@ -319,7 +321,7 @@ export default function GroupsPage() {
             <button
               type="button"
               onClick={openCreateModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#D4AF72] hover:bg-[#E0C28A] active:bg-[#B89455] text-[#0B0B0D] text-xs font-bold rounded-xl shadow-xs transition cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 glass-btn-primary text-xs font-bold rounded-xl shadow-xs transition cursor-pointer shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>Create Group</span>
@@ -329,18 +331,18 @@ export default function GroupsPage() {
 
         {/* ── Empty State ─────────────────────────────────────────────── */}
         {groups.length === 0 ? (
-          <div className="text-center py-12 px-4 border border-dashed border-[#302B25] rounded-2xl bg-[#131316]/50">
-            <div className="w-12 h-12 rounded-2xl bg-[#D4AF72]/15 text-[#D4AF72] flex items-center justify-center mx-auto mb-3 border border-[#D4AF72]/30">
+          <div className="text-center py-12 px-4 border border-dashed border-[#263238]/[0.10] rounded-2xl bg-[#F7F5F1]/70">
+            <div className="w-12 h-12 rounded-2xl bg-[#FFF4EA] text-[#E87935] flex items-center justify-center mx-auto mb-3 border border-[#F2A65A]/40">
               <Users className="w-6 h-6" />
             </div>
-            <h3 className="text-sm font-bold text-[#F5F1E8] mb-1">No Expense Groups Created Yet</h3>
-            <p className="text-xs text-[#A6A19A] max-w-sm mx-auto mb-4 leading-relaxed">
+            <h3 className="text-sm font-bold text-[#263238] mb-1">No Expense Groups Created Yet</h3>
+            <p className="text-xs text-[#5C6672] max-w-sm mx-auto mb-4 leading-relaxed">
               Create a group for your next trip, dinner party, or project to keep its expenses neatly
               isolated from your personal ledger.
             </p>
             <button
               onClick={openCreateModal}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#D4AF72] hover:bg-[#E0C28A] text-[#0B0B0D] text-xs font-bold rounded-xl shadow-xs transition cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#E87935] hover:bg-[#D86A27] text-white text-xs font-bold rounded-xl shadow-xs transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Create Your First Group</span>
@@ -351,7 +353,7 @@ export default function GroupsPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 items-stretch">
             {groups.map((group) => {
               const isSelected = selectedGroupId === group._id;
-              const color = group.color || '#D4AF72';
+              const color = group.color || '#E87935';
 
               return (
                 <div
@@ -359,8 +361,8 @@ export default function GroupsPage() {
                   onClick={() => setSelectedGroupId(isSelected ? null : group._id)}
                   className={`relative p-5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between h-full ${
                     isSelected
-                      ? 'bg-[#1E1E23] border-[#D4AF72] ring-1 ring-[#D4AF72]/40 shadow-md'
-                      : 'bg-[#17171B] hover:bg-[#1C1C22] border-[#302B25] shadow-xs hover:border-[#453E35]'
+                      ? 'bg-[#F7F5F1] border-[#E87935] ring-1 ring-[#E87935]/40 shadow-md'
+                      : 'bg-white hover:bg-[#1C1C22] border-[#263238]/[0.10] shadow-xs hover:border-[#263238]/[0.18]'
                   }`}
                 >
                   {/* Top Color Accent Line */}
@@ -377,7 +379,7 @@ export default function GroupsPage() {
                           className="w-3.5 h-3.5 rounded-full shrink-0 shadow-xs"
                           style={{ backgroundColor: color }}
                         />
-                        <h3 className="font-bold text-sm sm:text-base text-[#F5F1E8] truncate">
+                        <h3 className="font-bold text-sm sm:text-base text-[#263238] truncate">
                           {group.title}
                         </h3>
                       </div>
@@ -388,7 +390,7 @@ export default function GroupsPage() {
                           type="button"
                           onClick={(e) => handleExportGroup(group._id, e)}
                           title="Export PDF Statement for this group"
-                          className="p-1.5 text-[#A6A19A] hover:text-[#F5F1E8] hover:bg-[#1E1E23] rounded-lg transition-colors cursor-pointer"
+                          className="p-1.5 text-[#5C6672] hover:text-[#263238] hover:bg-[#F7F5F1] rounded-lg transition-colors cursor-pointer"
                         >
                           <FileDown className="w-3.5 h-3.5" />
                         </button>
@@ -396,7 +398,7 @@ export default function GroupsPage() {
                           type="button"
                           onClick={(e) => openEditModal(group, e)}
                           title="Edit Group"
-                          className="p-1.5 text-[#A6A19A] hover:text-[#D4AF72] hover:bg-[#D4AF72]/15 rounded-lg transition-colors cursor-pointer"
+                          className="p-1.5 text-[#5C6672] hover:text-[#E87935] hover:bg-[#FFF4EA] rounded-lg transition-colors cursor-pointer"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
@@ -404,7 +406,7 @@ export default function GroupsPage() {
                           type="button"
                           onClick={(e) => handleDeleteGroup(group, e)}
                           title="Delete Group"
-                          className="p-1.5 text-[#A6A19A] hover:text-[#E05263] hover:bg-[#E05263]/15 rounded-lg transition-colors cursor-pointer"
+                          className="p-1.5 text-[#5C6672] hover:text-[#D94E5A] hover:bg-[#D94E5A]/15 rounded-lg transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -412,41 +414,41 @@ export default function GroupsPage() {
                     </div>
 
                     {/* Group Description - Consistent Height for baseline alignment */}
-                    <p className="text-xs text-[#A6A19A] line-clamp-2 min-h-[36px] mb-4 leading-relaxed">
+                    <p className="text-xs text-[#5C6672] line-clamp-2 min-h-[36px] mb-4 leading-relaxed">
                       {group.description || (
-                        <span className="italic text-[#6B665F]">No description provided</span>
+                        <span className="italic text-[#7B8490]">No description provided</span>
                       )}
                     </p>
                   </div>
 
                   {/* Group Metrics */}
-                  <div className="space-y-3 pt-3 border-t border-[#302B25]">
+                  <div className="space-y-3 pt-3 border-t border-[#263238]/[0.10]">
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div>
-                        <span className="text-[10px] font-bold text-[#A6A19A] uppercase tracking-wider block">
+                        <span className="text-[10px] font-bold text-[#5C6672] uppercase tracking-wider block">
                           Expenses
                         </span>
-                        <span className="font-extrabold text-[#E05263] text-sm font-sans">
+                        <span className="font-extrabold text-[#D94E5A] text-sm font-sans">
                           -{formatINR(group.totalExpense || 0)}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] font-bold text-[#A6A19A] uppercase tracking-wider block">
+                        <span className="text-[10px] font-bold text-[#5C6672] uppercase tracking-wider block">
                           Inflow
                         </span>
-                        <span className="font-extrabold text-[#2EB872] text-sm font-sans">
+                        <span className="font-extrabold text-[#1E8E5A] text-sm font-sans">
                           +{formatINR(group.totalIncome || 0)}
                         </span>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between text-xs pt-2 border-t border-[#302B25]/60">
-                      <span className="text-[11px] font-bold text-[#A6A19A]">
+                    <div className="flex items-center justify-between text-xs pt-2 border-t border-[#263238]/[0.10]/60">
+                      <span className="text-[11px] font-bold text-[#5C6672]">
                         {group.transactionCount || 0} transaction{group.transactionCount === 1 ? '' : 's'}
                       </span>
                       <span
                         className={`text-xs font-black font-sans ${
-                          (group.netBalance || 0) >= 0 ? 'text-[#2EB872]' : 'text-[#E05263]'
+                          (group.netBalance || 0) >= 0 ? 'text-[#1E8E5A]' : 'text-[#D94E5A]'
                         }`}
                       >
                         Net: {formatINR(group.netBalance || 0)}
@@ -458,7 +460,7 @@ export default function GroupsPage() {
                       <button
                         type="button"
                         onClick={(e) => handleAddTxToGroup(group._id, e)}
-                        className="flex-1 py-1.5 px-2 bg-[#D4AF72]/15 hover:bg-[#D4AF72]/25 text-[#D4AF72] border border-[#D4AF72]/30 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                        className="flex-1 py-1.5 px-2 bg-[#FFF4EA] hover:bg-[#E87935]/25 text-[#E87935] border border-[#F2A65A]/40 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1 cursor-pointer shrink-0"
                       >
                         <Plus className="w-3 h-3" />
                         <span>Add Expense</span>
@@ -472,8 +474,8 @@ export default function GroupsPage() {
                         }}
                         className={`py-1.5 px-3 text-xs font-bold rounded-xl transition flex items-center gap-1 cursor-pointer shrink-0 ${
                           isSelected
-                            ? 'bg-[#D4AF72] text-[#0B0B0D]'
-                            : 'bg-[#1E1E23] text-[#F5F1E8] hover:bg-[#25252B] border border-[#302B25]'
+                            ? 'bg-[#E87935] text-white'
+                            : 'bg-[#F7F5F1] text-[#263238] hover:bg-[#EFECE6] border border-[#263238]/[0.10]'
                         }`}
                       >
                         <span>{isSelected ? 'Hide Ledger' : 'Ledger'}</span>
@@ -493,18 +495,18 @@ export default function GroupsPage() {
 
         {/* ── Active Group Transaction Ledger ───────────────────────── */}
         {activeGroup && (
-          <div className="mt-6 pt-6 border-t border-[#302B25] space-y-4 animate-fade-in">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#131316] p-4 rounded-2xl border border-[#302B25]">
+          <div className="mt-6 pt-6 border-t border-[#263238]/[0.10] space-y-4 animate-fade-in">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#F7F5F1] p-4 rounded-2xl border border-[#263238]/[0.10]">
               <div className="flex items-center gap-3">
                 <span
                   className="w-4 h-4 rounded-full shrink-0 shadow-xs"
-                  style={{ backgroundColor: activeGroup.color || '#D4AF72' }}
+                  style={{ backgroundColor: activeGroup.color || '#E87935' }}
                 />
                 <div>
-                  <h3 className="text-sm sm:text-base font-bold text-[#F5F1E8]">
+                  <h3 className="text-sm sm:text-base font-bold text-[#263238]">
                     Ledger: {activeGroup.title}
                   </h3>
-                  <p className="text-xs text-[#A6A19A]">
+                  <p className="text-xs text-[#5C6672]">
                     Showing {activeGroupTransactions.length} transaction(s) recorded in this group
                   </p>
                 </div>
@@ -514,16 +516,16 @@ export default function GroupsPage() {
                 <button
                   type="button"
                   onClick={() => handleExportGroup(activeGroup._id)}
-                  className="px-3 py-1.5 bg-[#1E1E23] border border-[#302B25] hover:border-[#D4AF72]/40 text-[#F5F1E8] text-xs font-semibold rounded-xl transition flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
+                  className="px-3 py-1.5 bg-[#F7F5F1] border border-[#263238]/[0.10] hover:border-[#F2A65A]/50 text-[#263238] text-xs font-semibold rounded-xl transition flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
                 >
-                  <FileDown className="w-3.5 h-3.5 text-[#D4AF72]" />
+                  <FileDown className="w-3.5 h-3.5 text-[#E87935]" />
                   <span>Export Group PDF</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleAddTxToGroup(activeGroup._id)}
-                  className="px-3.5 py-1.5 bg-[#D4AF72] hover:bg-[#E0C28A] text-[#0B0B0D] text-xs font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
+                  className="px-3.5 py-1.5 bg-[#E87935] hover:bg-[#D86A27] text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add Transaction</span>
@@ -532,7 +534,7 @@ export default function GroupsPage() {
                 <button
                   type="button"
                   onClick={() => setSelectedGroupId(null)}
-                  className="p-1.5 text-[#A6A19A] hover:text-[#F5F1E8] hover:bg-[#1E1E23] rounded-lg transition"
+                  className="p-1.5 text-[#5C6672] hover:text-[#263238] hover:bg-[#F7F5F1] rounded-lg transition"
                   title="Close ledger"
                 >
                   <X className="w-4 h-4" />
@@ -542,21 +544,21 @@ export default function GroupsPage() {
 
             {/* Table of Group Transactions */}
             {activeGroupTransactions.length === 0 ? (
-              <div className="text-center py-8 px-4 bg-[#131316]/50 rounded-2xl border border-dashed border-[#302B25]">
-                <p className="text-xs font-semibold text-[#A6A19A] mb-2">
+              <div className="text-center py-8 px-4 bg-[#F7F5F1]/70 rounded-2xl border border-dashed border-[#263238]/[0.10]">
+                <p className="text-xs font-semibold text-[#5C6672] mb-2">
                   No transactions have been added to &ldquo;{activeGroup.title}&rdquo; yet.
                 </p>
                 <button
                   onClick={() => handleAddTxToGroup(activeGroup._id)}
-                  className="text-xs font-bold text-[#D4AF72] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-bold text-[#E87935] hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3 h-3" /> Add first expense to this group
                 </button>
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-[#302B25]">
+              <div className="overflow-x-auto rounded-xl border border-[#263238]/[0.10]">
                 <table className="w-full text-left border-collapse min-w-[620px]">
-                  <thead className="bg-[#101013] text-[#A6A19A] text-[11px] font-bold uppercase tracking-wider border-b border-[#302B25]">
+                  <thead className="bg-[#F7F5F1]/90 text-[#5C6672] text-[11px] font-bold uppercase tracking-wider border-b border-[#263238]/[0.10]">
                     <tr>
                       <th className="py-3 px-4">Transaction</th>
                       <th className="py-3 px-3">Date</th>
@@ -566,7 +568,7 @@ export default function GroupsPage() {
                       <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#302B25]/60 text-sm bg-[#17171B]">
+                  <tbody className="divide-y divide-[#263238]/[0.08]/60 text-sm bg-white">
                     {activeGroupTransactions.map((tx) => {
                       const isIncome = tx.type === 'income';
                       const txDate = new Date(tx.date || tx.createdAt);
@@ -579,7 +581,7 @@ export default function GroupsPage() {
                       return (
                         <tr
                           key={tx._id}
-                          className="hover:bg-[#1E1E23]/60 transition-colors duration-150"
+                          className="hover:bg-[#F7F5F1]/80 transition-colors duration-150"
                         >
                           {/* Title & Icon */}
                           <td className="py-3 px-4 max-w-[240px]">
@@ -587,8 +589,8 @@ export default function GroupsPage() {
                               <div
                                 className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                                   isIncome
-                                    ? 'bg-[#2EB872]/15 text-[#2EB872] border border-[#2EB872]/30'
-                                    : 'bg-[#E05263]/15 text-[#E05263] border border-[#E05263]/30'
+                                    ? 'bg-[#1E8E5A]/15 text-[#1E8E5A] border border-[#1E8E5A]/30'
+                                    : 'bg-[#D94E5A]/15 text-[#D94E5A] border border-[#D94E5A]/30'
                                 }`}
                               >
                                 {isIncome ? (
@@ -598,11 +600,11 @@ export default function GroupsPage() {
                                 )}
                               </div>
                               <div className="min-w-0">
-                                <p className="font-bold text-[#F5F1E8] truncate text-xs sm:text-sm">
+                                <p className="font-bold text-[#263238] truncate text-xs sm:text-sm">
                                   {tx.title}
                                 </p>
                                 {tx.note && (
-                                  <p className="text-[11px] text-[#A6A19A] truncate font-normal">
+                                  <p className="text-[11px] text-[#5C6672] truncate font-normal">
                                     {tx.note}
                                   </p>
                                 )}
@@ -612,16 +614,16 @@ export default function GroupsPage() {
 
                           {/* Date */}
                           <td className="py-3 px-3">
-                            <span className="inline-flex items-center gap-1 text-xs text-[#A6A19A] whitespace-nowrap">
-                              <Calendar className="w-3 h-3 text-[#6B665F]" />
+                            <span className="inline-flex items-center gap-1 text-xs text-[#5C6672] whitespace-nowrap">
+                              <Calendar className="w-3 h-3 text-[#7B8490]" />
                               {formattedDate}
                             </span>
                           </td>
 
                           {/* Category */}
                           <td className="py-3 px-3">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-[#1E1E23] text-[#A6A19A] border border-[#302B25]">
-                              <Tag className="w-3 h-3 text-[#6B665F]" />
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-[#F7F5F1] text-[#5C6672] border border-[#263238]/[0.10]">
+                              <Tag className="w-3 h-3 text-[#7B8490]" />
                               {tx.category || 'General'}
                             </span>
                           </td>
@@ -638,7 +640,7 @@ export default function GroupsPage() {
                           <td className="py-3 px-3 text-right">
                             <span
                               className={`font-black text-sm whitespace-nowrap font-sans ${
-                                isIncome ? 'text-[#2EB872]' : 'text-[#F5F1E8]'
+                                isIncome ? 'text-[#1E8E5A]' : 'text-[#263238]'
                               }`}
                             >
                               {isIncome ? '+' : '-'}
@@ -655,9 +657,19 @@ export default function GroupsPage() {
                                 onClick={() => handleReassignTx(tx._id, null)}
                                 disabled={reassigningTxId === tx._id}
                                 title="Move to Personal Expenses (remove from this group)"
-                                className="px-2 py-1 text-[10px] font-bold bg-[#1E1E23] hover:bg-[#25252B] text-[#A6A19A] hover:text-[#F5F1E8] border border-[#302B25] rounded-md transition cursor-pointer disabled:opacity-40"
+                                className="px-2 py-1 text-[10px] font-bold bg-[#F7F5F1] hover:bg-[#EFECE6] text-[#5C6672] hover:text-[#263238] border border-[#263238]/[0.10] rounded-md transition cursor-pointer disabled:opacity-40"
                               >
                                 {reassigningTxId === tx._id ? 'Moving...' : 'Move to Personal'}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => openEditTransactionModal(tx)}
+                                title="Edit transaction"
+                                aria-label={`Edit ${tx.title}`}
+                                className="p-1.5 text-[#5C6672] hover:text-[#E87935] hover:bg-[#FFF4EA] rounded-lg transition cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
                               </button>
 
                               <button
@@ -665,7 +677,7 @@ export default function GroupsPage() {
                                 onClick={() => handleDeleteTx(tx._id)}
                                 disabled={deletingTxId === tx._id}
                                 title="Delete transaction"
-                                className="p-1.5 text-[#A6A19A] hover:text-[#E05263] hover:bg-[#E05263]/15 rounded-lg transition disabled:opacity-40 cursor-pointer"
+                                className="p-1.5 text-[#5C6672] hover:text-[#D94E5A] hover:bg-[#D94E5A]/15 rounded-lg transition disabled:opacity-40 cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -684,25 +696,27 @@ export default function GroupsPage() {
 
       {/* ── Create / Edit Group Modal ───────────────────────────────── */}
       {isGroupModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
           <div
-            className="fixed inset-0 bg-[#0B0B0D]/80 backdrop-blur-sm transition-opacity"
+            className="fixed inset-0 glass-modal-backdrop transition-opacity"
             onClick={() => setIsGroupModalOpen(false)}
           />
 
-          <div className="relative w-full max-w-md bg-[#17171B] rounded-2xl shadow-2xl border border-[#302B25] overflow-hidden z-10 animate-fade-in-up">
-            <div className="px-6 py-4 border-b border-[#302B25] flex items-center justify-between bg-[#101013]">
+          <div className="relative w-full max-w-md glass-modal rounded-3xl overflow-hidden z-10 animate-scale-in">
+            <div className="px-6 py-4 glass-modal-header flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-[#D4AF72]/15 text-[#D4AF72] flex items-center justify-center border border-[#D4AF72]/30">
+                <div className="w-9 h-9 rounded-2xl glass-secondary text-[#E87935] flex items-center justify-center">
                   <Users className="w-4 h-4" />
                 </div>
-                <h3 className="font-bold text-sm sm:text-base text-[#F5F1E8]">
+                <h3 className="font-bold text-sm sm:text-base text-[#1F2933]">
                   {editingGroup ? 'Edit Group' : 'Create Expense Group'}
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setIsGroupModalOpen(false)}
-                className="p-1.5 rounded-lg text-[#A6A19A] hover:text-[#F5F1E8] hover:bg-[#1E1E23] transition cursor-pointer"
+                aria-label="Close group modal"
+                className="w-8 h-8 rounded-xl glass-btn-secondary flex items-center justify-center text-[#525E6B] hover:text-[#1F2933] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -710,14 +724,14 @@ export default function GroupsPage() {
 
             <form onSubmit={handleGroupFormSubmit} className="p-6 space-y-4">
               {formError && (
-                <div className="p-2.5 bg-[#E05263]/15 border border-[#E05263]/30 text-[#E05263] text-xs font-semibold rounded-xl flex items-center gap-2">
+                <div className="p-2.5 bg-[#D94E5A]/15 border border-[#D94E5A]/30 text-[#B42333] text-xs font-semibold rounded-xl flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 flex-shrink-0" />
                   <span>{formError}</span>
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-bold text-[#F5F1E8] mb-1.5">
+                <label className="block text-xs font-bold text-[#1F2933] mb-1.5">
                   Group Title *
                 </label>
                 <input
@@ -726,12 +740,12 @@ export default function GroupsPage() {
                   value={groupTitle}
                   onChange={(e) => setGroupTitle(e.target.value)}
                   placeholder="e.g. Goa Trip 2026, Birthday Party, New Phone"
-                  className="w-full px-3 py-2 text-xs bg-[#131316] border border-[#302B25] rounded-xl focus:border-[#D4AF72] focus:outline-none focus:ring-1 focus:ring-[#D4AF72]/20 transition text-[#F5F1E8] placeholder-[#6B665F] font-medium"
+                  className="w-full px-3.5 py-2.5 text-xs glass-input rounded-xl text-[#1F2933] placeholder-[#7B8490] font-medium"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#F5F1E8] mb-1.5">
+                <label className="block text-xs font-bold text-[#1F2933] mb-1.5">
                   Description (Optional)
                 </label>
                 <textarea
@@ -739,13 +753,13 @@ export default function GroupsPage() {
                   value={groupDescription}
                   onChange={(e) => setGroupDescription(e.target.value)}
                   placeholder="Brief note about this event, trip, or goal..."
-                  className="w-full px-3 py-2 text-xs bg-[#131316] border border-[#302B25] rounded-xl focus:border-[#D4AF72] focus:outline-none focus:ring-1 focus:ring-[#D4AF72]/20 transition text-[#F5F1E8] placeholder-[#6B665F] font-medium resize-none"
+                  className="w-full px-3.5 py-2.5 text-xs glass-input rounded-xl text-[#1F2933] placeholder-[#7B8490] font-medium resize-none"
                 />
               </div>
 
               {/* Color Palette Selector */}
               <div>
-                <label className="block text-xs font-bold text-[#F5F1E8] mb-2">
+                <label className="block text-xs font-bold text-[#263238] mb-2">
                   Theme Color
                 </label>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -758,7 +772,7 @@ export default function GroupsPage() {
                         onClick={() => setGroupColor(c.hex)}
                         title={c.name}
                         className={`w-7 h-7 rounded-full transition-transform cursor-pointer flex items-center justify-center ${
-                          isSelected ? 'scale-125 ring-2 ring-[#D4AF72] ring-offset-2 ring-offset-[#17171B]' : 'hover:scale-110'
+                          isSelected ? 'scale-125 ring-2 ring-[#E87935] ring-offset-2 ring-offset-white' : 'hover:scale-110'
                         }`}
                         style={{ backgroundColor: c.hex }}
                       >
@@ -770,18 +784,18 @@ export default function GroupsPage() {
               </div>
 
               {/* Actions */}
-              <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-[#302B25]">
+              <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-white/60">
                 <button
                   type="button"
                   onClick={() => setIsGroupModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-[#A6A19A] hover:bg-[#1E1E23] hover:text-[#F5F1E8] rounded-xl transition cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold glass-btn-secondary rounded-xl cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={formLoading}
-                  className="px-4 py-2 text-xs font-bold text-[#0B0B0D] bg-[#D4AF72] hover:bg-[#E0C28A] rounded-xl transition cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-bold glass-btn-primary rounded-xl cursor-pointer disabled:opacity-50"
                 >
                   {formLoading
                     ? 'Saving...'
