@@ -76,8 +76,18 @@ const expenseSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    tags: {
+      type: [String],
+      default: [],
+    },
   },
   { timestamps: true }
 );
+
+// Compound indexes for Smart Transaction Explorer query & aggregation patterns
+expenseSchema.index({ user: 1, date: -1, createdAt: -1 });
+expenseSchema.index({ user: 1, type: 1, date: -1 });
+expenseSchema.index({ user: 1, group: 1, date: -1 });
+expenseSchema.index({ user: 1, tags: 1 });
 
 export default mongoose.model('Expense', expenseSchema);

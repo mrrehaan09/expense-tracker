@@ -7,11 +7,14 @@ import { pathToFileURL } from 'url';
 import authRoutes from './routes/authRoutes.js';
 import expenseRoutes from './routes/expenseRoutes.js';
 import groupRoutes from './routes/groupRoutes.js';
+import adminRoutes from './routes/adminRoutes.js';
 import { createCorsOptions } from './utils/corsConfig.js';
 
 dotenv.config();
 
 const app = express();
+// Trust first reverse proxy hop (e.g., Render / Vercel) so req.ip reflects true client IP
+app.set('trust proxy', 1);
 
 // ─── Middleware ───────────────────────────────────────────────────────────────
 app.use(cors(createCorsOptions()));
@@ -25,6 +28,7 @@ app.get('/', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/expenses', expenseRoutes);
 app.use('/api/groups', groupRoutes);
+app.use('/api/admin', adminRoutes);
 
 // ─── 404 handler ─────────────────────────────────────────────────────────────
 app.use((req, res) => {

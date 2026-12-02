@@ -1,6 +1,12 @@
 import mongoose from 'mongoose';
 import Expense from '../models/Expense.js';
 import Group from '../models/Group.js';
+import {
+  buildExplorerQuery,
+  getSortSpec,
+  MAX_EXPORT_LIMIT,
+  normalizeTags,
+} from '../utils/expenseExplorer.js';
 
 // ─── @route  GET /api/expenses ───────────────────────────────────────────────
 export const getExpenses = async (req, res) => {
@@ -116,6 +122,11 @@ export const createExpense = async (req, res) => {
       validatedGroupId = groupDoc._id;
     }
 
+    const tagResult = normalizeTags(req.body.tags);
+    if (!tagResult.valid) {
+      return res.status(400).json({ success: false, message: tagResult.error });
+    }
+
     const expense = await Expense.create({
       user: req.user.id,
       group: validatedGroupId,
@@ -126,6 +137,7 @@ export const createExpense = async (req, res) => {
       paymentMethod: paymentMethod && paymentMethod.trim() ? paymentMethod.trim() : 'Other',
       date: date ? new Date(date) : new Date(),
       note: note ? note.trim() : '',
+      tags: tagResult.tags,
     });
 
     await expense.populate('group', 'title color');
@@ -218,6 +230,14 @@ export const updateExpense = async (req, res) => {
       expense.note = note ? note.trim() : '';
     }
 
+    if ('tags' in req.body) {
+      const tagResult = normalizeTags(req.body.tags);
+      if (!tagResult.valid) {
+        return res.status(400).json({ success: false, message: tagResult.error });
+      }
+      expense.tags = tagResult.tags;
+    }
+
     await expense.save();
     await expense.populate('group', 'title color');
 
@@ -250,5 +270,172 @@ export const deleteExpense = async (req, res) => {
   } catch (err) {
     console.error('[deleteExpense error]:', err.message);
     res.status(500).json({ success: false, message: 'Failed to delete transaction' });
+  }
+};
+
+// ─── @route  GET /api/expenses/explore ───────────────────────────────────────
+// @desc   Smart Transaction Explorer: combined filtering, sorting, pagination & full-dataset summary
+export const exploreExpenses = async (req, res) => {
+  try {
+    const built = buildExplorerQuery(req.user.id, req.query);
+    if (!built.valid) {
+      return res.status(400).json({ success: false, message: built.error });
+    }
+
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 15));
+    const sortSpec = getSortSpec(req.query.sort);
+    const { filter } = built;
+
+    const [transactions, aggStats, availableTags] = await Promise.all([
+      Expense.find(filter)
+        .select('-__v')
+        .populate('group', 'title color')
+        .sort(sortSpec)
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Expense.aggregate([
+        { $match: filter },
+        {
+          $group: {
+            _id: '$type',
+            total: { $sum: '$amount' },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      Expense.distinct('tags', { user: new mongoose.Types.ObjectId(req.user.id) }),
+    ]);
+
+    let totalIncome = 0;
+    let totalExpense = 0;
+    let transactionCount = 0;
+
+    for (const row of aggStats) {
+      const amt = Number(row.total) || 0;
+      const cnt = Number(row.count) || 0;
+      transactionCount += cnt;
+      if (row._id === 'income') {
+        totalIncome += amt;
+      } else {
+        totalExpense += amt;
+      }
+    }
+
+    const totalPages = Math.max(1, Math.ceil(transactionCount / limit));
+
+    res.status(200).json({
+      success: true,
+      transactions,
+      summary: {
+        totalIncome,
+        totalExpense,
+        netBalance: totalIncome - totalExpense,
+        transactionCount,
+      },
+      pagination: {
+        page,
+        limit,
+        total: transactionCount,
+        totalPages,
+      },
+      availableTags: (availableTags || []).filter(Boolean).sort((a, b) => a.localeCompare(b)),
+    });
+  } catch (err) {
+    console.error('[exploreExpenses error]:', err.message);
+    res.status(500).json({ success: false, message: 'Failed to explore transactions' });
+  }
+};
+
+function escapeCsvCell(value) {
+  const str = value === undefined || value === null ? '' : String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+// ─── @route  GET /api/expenses/export ────────────────────────────────────────
+// @desc   Export all filtered matching transactions (JSON for PDF, or UTF-8 CSV)
+export const exportExpenses = async (req, res) => {
+  try {
+    const built = buildExplorerQuery(req.user.id, req.query);
+    if (!built.valid) {
+      return res.status(400).json({ success: false, message: built.error });
+    }
+
+    const sortSpec = getSortSpec(req.query.sort);
+    const transactions = await Expense.find(built.filter)
+      .select('-__v')
+      .populate('group', 'title color')
+      .sort(sortSpec)
+      .limit(MAX_EXPORT_LIMIT)
+      .lean();
+
+    let totalIncome = 0;
+    let totalExpense = 0;
+    for (const tx of transactions) {
+      const amt = Number(tx.amount) || 0;
+      if (tx.type === 'income') totalIncome += amt;
+      else totalExpense += amt;
+    }
+
+    if (req.query.format === 'csv') {
+      const headers = [
+        'Date',
+        'Title',
+        'Description',
+        'Type',
+        'Category',
+        'Group',
+        'Tags',
+        'Payment Method',
+        'Amount',
+        'Notes',
+      ];
+      const rows = transactions.map((tx) => {
+        const d = tx.date ? new Date(tx.date).toISOString().slice(0, 10) : '';
+        const groupLabel = tx.group?.title || 'Personal Transaction';
+        const tagsLabel = Array.isArray(tx.tags) ? tx.tags.join('; ') : '';
+        const noteText = tx.note || '';
+        return [
+          d,
+          tx.title || '',
+          tx.description || noteText,
+          tx.type === 'income' ? 'Income' : 'Expense',
+          tx.category || 'Other',
+          groupLabel,
+          tagsLabel,
+          tx.paymentMethod || 'Other',
+          Number(tx.amount || 0).toFixed(2),
+          noteText,
+        ]
+          .map(escapeCsvCell)
+          .join(',');
+      });
+
+      const csvContent = `\uFEFF${headers.join(',')}\r\n${rows.join('\r\n')}`;
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="FinTrack_Transactions_${new Date().toISOString().slice(0, 10)}.csv"`
+      );
+      return res.status(200).send(csvContent);
+    }
+
+    res.status(200).json({
+      success: true,
+      transactions,
+      summary: {
+        totalIncome,
+        totalExpense,
+        netBalance: totalIncome - totalExpense,
+        transactionCount: transactions.length,
+      },
+    });
+  } catch (err) {
+    console.error('[exportExpenses error]:', err.message);
+    res.status(500).json({ success: false, message: 'Failed to export transactions' });
   }
 };
