@@ -27,6 +27,14 @@ import {
   FileDown,
 } from 'lucide-react';
 import { formatINR, formatCompactINR } from '../utils/formatters';
+import {
+  buildIncomeCategoryStats,
+  buildMonthlyTrendData,
+  buildPaymentMethodStats,
+  calculateSavingsRate,
+  getExpensePaymentChannels,
+  normalizeExpenseCategories,
+} from '../utils/analyticsHelpers';
 
 const PIE_COLORS = [
   '#E87935', // Primary Gold
@@ -40,6 +48,19 @@ const PIE_COLORS = [
   '#FB7185', // Coral
   '#64748B', // Slate
 ];
+
+const CHART_MARGIN = { top: 10, right: 10, left: -10, bottom: 0 };
+const HORIZONTAL_CHART_MARGIN = { top: 5, right: 20, left: 20, bottom: 5 };
+const AXIS_LINE_STYLE = { stroke: 'rgba(38,50,56,0.09)' };
+const AXIS_TICK_STYLE = { fill: '#7B8490', fontSize: 11 };
+const HORIZONTAL_X_TICK_STYLE = { fill: '#7B8490', fontSize: 10 };
+const HORIZONTAL_Y_TICK_STYLE = { fill: '#7B8490', fontSize: 11, fontWeight: 500 };
+const LEGEND_WRAPPER_STYLE = { paddingBottom: '12px', fontSize: '12px', color: '#5C6672' };
+const BAR_RADIUS = [4, 4, 0, 0];
+const HORIZONTAL_BAR_RADIUS = [0, 4, 4, 0];
+const AREA_DOT_STYLE = { r: 3.5, fill: '#E87935', stroke: '#FFFFFF', strokeWidth: 1.5 };
+
+const getMinBarPointSize = (value) => (Number(value) > 0 ? 3 : 0);
 
 // Custom Tooltip for Recharts matching Light Glassmorphism + Warm Orange
 function AnalyticsTooltip({ active, payload, label }) {
@@ -84,60 +105,31 @@ export default function AnalyticsPage() {
   } = useExpenses();
 
   // 1. Savings rate calculation
-  const savingsRate =
-    summary.totalIncome > 0
-      ? Math.max(0, Math.round(((summary.totalIncome - summary.totalExpense) / summary.totalIncome) * 100))
-      : 0;
+  const savingsRate = calculateSavingsRate(summary.totalIncome, summary.totalExpense);
 
-  // 2. Compute Payment Method distribution from real MongoDB transactions
-  const paymentMethodStats = useMemo(() => {
-    const map = {};
-    transactions.forEach((tx) => {
-      const pm = tx.paymentMethod || 'Other';
-      const amt = Number(tx.amount) || 0;
-      if (!map[pm]) {
-        map[pm] = { name: pm, amount: 0, count: 0, expense: 0, income: 0 };
-      }
-      map[pm].count += 1;
-      map[pm].amount += amt;
-      if (tx.type === 'income') map[pm].income += amt;
-      else map[pm].expense += amt;
-    });
+  // 2. Compute Payment Method distribution for expense outflows from real MongoDB transactions
+  const paymentMethodStats = useMemo(
+    () => getExpensePaymentChannels(buildPaymentMethodStats(transactions)).slice(0, 7),
+    [transactions]
+  );
 
-    return Object.values(map)
-      .sort((a, b) => b.expense - a.expense);
-  }, [transactions]);
+  // 3. Normalized expense categories (keeps all positive categories consistent across pie & legend)
+  const expenseCategories = useMemo(
+    () => normalizeExpenseCategories(categoryBreakdown, summary.totalExpense),
+    [categoryBreakdown, summary.totalExpense]
+  );
 
-  // 3. Compute Income streams breakdown from real transactions
-  const incomeCategoryStats = useMemo(() => {
-    const map = {};
-    transactions
-      .filter((tx) => tx.type === 'income')
-      .forEach((tx) => {
-        const cat = tx.category || 'Other Income';
-        const amt = Number(tx.amount) || 0;
-        map[cat] = (map[cat] || 0) + amt;
-      });
+  // 4. Compute Income streams breakdown from real transactions
+  const incomeCategoryStats = useMemo(
+    () => buildIncomeCategoryStats(transactions, summary.totalIncome),
+    [transactions, summary.totalIncome]
+  );
 
-    return Object.keys(map)
-      .map((cat) => ({
-        name: cat,
-        amount: map[cat],
-        percentage:
-          summary.totalIncome > 0
-            ? Math.round((map[cat] / summary.totalIncome) * 100)
-            : 0,
-      }))
-      .sort((a, b) => b.amount - a.amount);
-  }, [transactions, summary.totalIncome]);
-
-  // 4. Monthly Trend Data with Net Savings
-  const monthlyTrendData = useMemo(() => {
-    return monthlyStats.map((item) => ({
-      ...item,
-      netSavings: item.income - item.expense,
-    }));
-  }, [monthlyStats]);
+  // 5. Monthly Trend Data with Net Savings
+  const monthlyTrendData = useMemo(
+    () => buildMonthlyTrendData(monthlyStats),
+    [monthlyStats]
+  );
 
   const hasData = transactions.length > 0;
 
@@ -271,7 +263,7 @@ export default function AnalyticsPage() {
           {/* Chart Row 1: Income vs Expenses & Net Cash Flow Trend */}
           <div className="animate-section-3 grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
             {/* Chart 1: Income vs Expense Monthly Comparative */}
-            <div className="glass-primary rounded-2xl p-5 sm:p-6 shadow-xs minimal-card flex flex-col justify-between">
+            <div className="glass-primary rounded-2xl p-5 sm:p-6 shadow-xs minimal-card flex flex-col justify-between min-w-0">
               <div className="mb-5">
                 <h3 className="text-base font-bold text-[#263238]">
                   Income vs. Expense Trend
@@ -281,27 +273,27 @@ export default function AnalyticsPage() {
                 </p>
               </div>
 
-              <div className="h-72 w-full">
+              <div className="h-72 w-full min-w-0">
                 {loading ? (
                   <ChartSkeleton height="h-72" />
                 ) : (
-                  <ResponsiveContainer width="100%" height="100%">
+                  <ResponsiveContainer width="100%" height={288} minWidth={0}>
                     <BarChart
                       data={monthlyTrendData}
-                      margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
+                      margin={CHART_MARGIN}
                       barGap={6}
                     >
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(38,50,56,0.09)" />
                       <XAxis
                         dataKey="month"
                         tickLine={false}
-                        axisLine={{ stroke: 'rgba(38,50,56,0.09)' }}
-                        tick={{ fill: '#7B8490', fontSize: 11 }}
+                        axisLine={AXIS_LINE_STYLE}
+                        tick={AXIS_TICK_STYLE}
                       />
                       <YAxis
                         tickLine={false}
                         axisLine={false}
-                        tick={{ fill: '#7B8490', fontSize: 11 }}
+                        tick={AXIS_TICK_STYLE}
                         tickFormatter={(val) => formatCompactINR(val)}
                       />
                       <Tooltip content={<AnalyticsTooltip />} />
@@ -309,21 +301,25 @@ export default function AnalyticsPage() {
                         verticalAlign="top"
                         align="right"
                         iconType="circle"
-                        wrapperStyle={{ paddingBottom: '12px', fontSize: '12px', color: '#5C6672' }}
+                        wrapperStyle={LEGEND_WRAPPER_STYLE}
                       />
                       <Bar
                         name="Income"
                         dataKey="income"
                         fill="#1E8E5A"
-                        radius={[4, 4, 0, 0]}
+                        radius={BAR_RADIUS}
                         maxBarSize={28}
+                        minPointSize={getMinBarPointSize}
+                        isAnimationActive={false}
                       />
                       <Bar
                         name="Expenses"
                         dataKey="expense"
                         fill="#D94E5A"
-                        radius={[4, 4, 0, 0]}
+                        radius={BAR_RADIUS}
                         maxBarSize={28}
+                        minPointSize={getMinBarPointSize}
+                        isAnimationActive={false}
                       />
                     </BarChart>
                   </ResponsiveContainer>
@@ -332,7 +328,7 @@ export default function AnalyticsPage() {
             </div>
 
             {/* Chart 2: Net Savings & Cash Flow Trend (Area Chart) */}
-            <div className="glass-primary rounded-2xl p-5 sm:p-6 shadow-xs minimal-card flex flex-col justify-between">
+            <div className="glass-primary rounded-2xl p-5 sm:p-6 shadow-xs minimal-card flex flex-col justify-between min-w-0">
               <div className="mb-5">
                 <h3 className="text-base font-bold text-[#263238]">
                   Net Savings & Cash Flow
@@ -342,14 +338,14 @@ export default function AnalyticsPage() {
                 </p>
               </div>
 
-              <div className="h-72 w-full">
+              <div className="h-72 w-full min-w-0">
                 {loading ? (
                   <ChartSkeleton height="h-72" />
                 ) : (
-                  <ResponsiveContainer width="100%" height="100%">
+                  <ResponsiveContainer width="100%" height={288} minWidth={0}>
                     <AreaChart
                       data={monthlyTrendData}
-                      margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
+                      margin={CHART_MARGIN}
                     >
                       <defs>
                         <linearGradient id="colorNetSavings" x1="0" y1="0" x2="0" y2="1">
@@ -361,13 +357,13 @@ export default function AnalyticsPage() {
                       <XAxis
                         dataKey="month"
                         tickLine={false}
-                        axisLine={{ stroke: 'rgba(38,50,56,0.09)' }}
-                        tick={{ fill: '#7B8490', fontSize: 11 }}
+                        axisLine={AXIS_LINE_STYLE}
+                        tick={AXIS_TICK_STYLE}
                       />
                       <YAxis
                         tickLine={false}
                         axisLine={false}
-                        tick={{ fill: '#7B8490', fontSize: 11 }}
+                        tick={AXIS_TICK_STYLE}
                         tickFormatter={(val) => formatCompactINR(val)}
                       />
                       <Tooltip content={<AnalyticsTooltip />} />
@@ -377,8 +373,10 @@ export default function AnalyticsPage() {
                         dataKey="netSavings"
                         stroke="#E87935"
                         strokeWidth={2}
+                        dot={AREA_DOT_STYLE}
                         fillOpacity={1}
                         fill="url(#colorNetSavings)"
+                        isAnimationActive={false}
                       />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -390,7 +388,7 @@ export default function AnalyticsPage() {
           {/* Chart Row 2: Category Breakdown (Donut) & Payment Channel Breakdown */}
           <div className="animate-section-4 grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
             {/* Chart 3: Category Breakdown Donut + List */}
-            <div className="glass-primary rounded-2xl p-5 sm:p-6 shadow-xs minimal-card flex flex-col justify-between">
+            <div className="glass-primary rounded-2xl p-5 sm:p-6 shadow-xs minimal-card flex flex-col justify-between min-w-0">
               <div className="flex items-center justify-between mb-5">
                 <div>
                   <h3 className="text-base font-bold text-[#263238]">
@@ -400,22 +398,22 @@ export default function AnalyticsPage() {
                     Spending proportion across categories
                   </p>
                 </div>
-                <span className="text-xs font-semibold px-2.5 py-0.5 bg-[#F7F5F1] text-[#5C6672] border border-[#263238]/[0.10] rounded-md">
-                  {categoryBreakdown.length} Categories
+                <span className="text-xs font-semibold px-2.5 py-0.5 bg-[#F7F5F1] text-[#5C6672] border border-[#263238]/[0.10] rounded-md shrink-0">
+                  {expenseCategories.length} Categories
                 </span>
               </div>
 
-              {categoryBreakdown.length === 0 ? (
+              {expenseCategories.length === 0 ? (
                 <div className="h-64 flex items-center justify-center text-center text-xs text-[#5C6672]">
                   No expense records logged yet.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-                  <div className="h-60 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center min-w-0">
+                  <div className="h-60 w-full min-w-0">
+                    <ResponsiveContainer width="100%" height={240} minWidth={0}>
                       <PieChart>
                         <Pie
-                          data={categoryBreakdown}
+                          data={expenseCategories}
                           dataKey="amount"
                           nameKey="name"
                           cx="50%"
@@ -423,12 +421,14 @@ export default function AnalyticsPage() {
                           innerRadius={50}
                           outerRadius={80}
                           paddingAngle={3}
+                          minAngle={4}
                           stroke="#FFFFFF"
                           strokeWidth={2}
+                          isAnimationActive={false}
                         >
-                          {categoryBreakdown.map((entry, index) => (
+                          {expenseCategories.map((entry, index) => (
                             <Cell
-                              key={`cell-${index}`}
+                              key={entry.name}
                               fill={PIE_COLORS[index % PIE_COLORS.length]}
                             />
                           ))}
@@ -438,13 +438,13 @@ export default function AnalyticsPage() {
                     </ResponsiveContainer>
                   </div>
 
-                  {/* Top categories legend list */}
-                  <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-                    {categoryBreakdown.slice(0, 6).map((cat, idx) => {
+                  {/* All expense categories legend list */}
+                  <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1 min-w-0">
+                    {expenseCategories.map((cat, idx) => {
                       const color = PIE_COLORS[idx % PIE_COLORS.length];
                       return (
-                        <div key={cat.name} className="flex items-center justify-between text-xs">
-                          <span className="flex items-center gap-2 truncate max-w-[120px]">
+                        <div key={cat.name} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="flex items-center gap-2 truncate min-w-0">
                             <span
                               className="w-2 h-2 rounded-full shrink-0"
                               style={{ backgroundColor: color }}
@@ -453,7 +453,7 @@ export default function AnalyticsPage() {
                               {cat.name}
                             </span>
                           </span>
-                          <span className="font-bold text-[#263238] font-sans">
+                          <span className="font-bold text-[#263238] font-sans shrink-0">
                             {formatINR(cat.amount)}{' '}
                             <span className="text-[11px] text-[#7B8490] font-normal">
                               ({cat.percentage}%)
@@ -468,7 +468,7 @@ export default function AnalyticsPage() {
             </div>
 
             {/* Chart 4: Payment Channels Breakdown */}
-            <div className="glass-primary rounded-2xl p-5 sm:p-6 shadow-xs minimal-card flex flex-col justify-between">
+            <div className="glass-primary rounded-2xl p-5 sm:p-6 shadow-xs minimal-card flex flex-col justify-between min-w-0">
               <div className="flex items-center justify-between mb-5">
                 <div>
                   <h3 className="text-base font-bold text-[#263238]">
@@ -486,19 +486,19 @@ export default function AnalyticsPage() {
                   No payment data available.
                 </div>
               ) : (
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
+                <div className="h-64 w-full min-w-0">
+                  <ResponsiveContainer width="100%" height={256} minWidth={0}>
                     <BarChart
-                      data={paymentMethodStats.slice(0, 7)}
+                      data={paymentMethodStats}
                       layout="vertical"
-                      margin={{ top: 5, right: 20, left: 20, bottom: 5 }}
+                      margin={HORIZONTAL_CHART_MARGIN}
                     >
                       <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(38,50,56,0.09)" />
                       <XAxis
                         type="number"
                         tickLine={false}
                         axisLine={false}
-                        tick={{ fill: '#7B8490', fontSize: 10 }}
+                        tick={HORIZONTAL_X_TICK_STYLE}
                         tickFormatter={(val) => formatCompactINR(val)}
                       />
                       <YAxis
@@ -506,7 +506,7 @@ export default function AnalyticsPage() {
                         dataKey="name"
                         tickLine={false}
                         axisLine={false}
-                        tick={{ fill: '#7B8490', fontSize: 11, fontWeight: 500 }}
+                        tick={HORIZONTAL_Y_TICK_STYLE}
                         width={90}
                       />
                       <Tooltip content={<AnalyticsTooltip />} />
@@ -514,8 +514,10 @@ export default function AnalyticsPage() {
                         name="Outflow"
                         dataKey="expense"
                         fill="#E87935"
-                        radius={[0, 4, 4, 0]}
+                        radius={HORIZONTAL_BAR_RADIUS}
                         maxBarSize={18}
+                        minPointSize={getMinBarPointSize}
+                        isAnimationActive={false}
                       />
                     </BarChart>
                   </ResponsiveContainer>
