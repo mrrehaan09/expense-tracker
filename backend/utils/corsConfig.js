@@ -2,11 +2,24 @@ const ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'];
 const ALLOWED_HEADERS = ['Content-Type', 'Authorization', 'X-Requested-With'];
 
 /**
+ * Capacitor Android WebViewAssetLoader serves bundled web assets from https://localhost
+ * by default (androidScheme: 'https', hostname: 'localhost').
+ */
+export const CAPACITOR_ANDROID_ORIGIN = 'https://localhost';
+
+/**
  * Returns true if the hostname refers to a local loopback interface.
  */
 export function isLoopbackHostname(hostname = '') {
   const lower = String(hostname).trim().toLowerCase();
   return lower === 'localhost' || lower === '127.0.0.1' || lower === '::1' || lower === '[::1]';
+}
+
+/**
+ * Returns true only for the exact Capacitor Android WebView origin (https://localhost, no port).
+ */
+export function isCapacitorAndroidOrigin(normalizedOrigin) {
+  return normalizedOrigin === CAPACITOR_ANDROID_ORIGIN;
 }
 
 /**
@@ -31,10 +44,13 @@ export function normalizeOrigin(rawOrigin) {
 
 /**
  * Parses configured CLIENT_URL and FRONTEND_URL origins into a deduplicated, normalized allowlist.
- * Wildcards and malformed URLs are rejected; loopback origins are excluded in production.
+ * Wildcards and malformed URLs are rejected; loopback origins (other than the exact Capacitor
+ * Android origin https://localhost) are excluded in production.
  */
 export function parseConfiguredOrigins(env = process.env) {
   const isProduction = String(env.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const allowCapacitorAndroid =
+    String(env.ALLOW_CAPACITOR_ANDROID || '').trim().toLowerCase() !== 'false';
   const rawList = [env.CLIENT_URL, env.FRONTEND_URL]
     .filter((v) => typeof v === 'string' && v.trim().length > 0)
     .flatMap((v) => v.split(',').map((entry) => entry.trim()))
@@ -52,7 +68,10 @@ export function parseConfiguredOrigins(env = process.env) {
 
     if (isProduction) {
       const { hostname } = new URL(normalized);
-      if (isLoopbackHostname(hostname)) {
+      if (
+        isLoopbackHostname(hostname) &&
+        !(allowCapacitorAndroid && isCapacitorAndroidOrigin(normalized))
+      ) {
         rejectedEntries.push(entry);
         continue;
       }
@@ -71,7 +90,8 @@ export function parseConfiguredOrigins(env = process.env) {
 /**
  * Evaluates whether an incoming request Origin should be granted CORS access.
  * - Originless requests (health checks, curl, server-to-server) are permitted.
- * - Production allows ONLY explicitly configured, normalized CLIENT_URL/FRONTEND_URL origins.
+ * - Production allows explicitly configured CLIENT_URL/FRONTEND_URL origins plus the exact
+ *   Capacitor Android WebView origin (https://localhost) unless ALLOW_CAPACITOR_ANDROID=false.
  * - Non-production preserves http://localhost:<port> & http://127.0.0.1:<port> plus configured origins,
  *   while rejecting unrelated external domains.
  */
@@ -88,6 +108,12 @@ export function isOriginAllowed(origin, env = process.env) {
 
   const { isProduction, allowedOrigins } = parseConfiguredOrigins(env);
   if (allowedOrigins.includes(normalizedIncoming)) {
+    return true;
+  }
+
+  const allowCapacitorAndroid =
+    String(env.ALLOW_CAPACITOR_ANDROID || '').trim().toLowerCase() !== 'false';
+  if (allowCapacitorAndroid && isCapacitorAndroidOrigin(normalizedIncoming)) {
     return true;
   }
 

@@ -98,8 +98,29 @@ async function runTests() {
   );
   assert(
     isOriginAllowed('http://localhost:5173', prodEnv) === false &&
-      isOriginAllowed('http://127.0.0.1:5173', prodEnv) === false,
-    'Blocks localhost and 127.0.0.1 in production'
+      isOriginAllowed('http://127.0.0.1:5173', prodEnv) === false &&
+      isOriginAllowed('http://localhost', prodEnv) === false &&
+      isOriginAllowed('https://localhost:5173', prodEnv) === false &&
+      isOriginAllowed('https://localhost:8443', prodEnv) === false &&
+      isOriginAllowed('https://127.0.0.1', prodEnv) === false &&
+      isOriginAllowed('https://localhost.evil.com', prodEnv) === false &&
+      isOriginAllowed('capacitor://localhost', prodEnv) === false &&
+      isOriginAllowed('ionic://localhost', prodEnv) === false,
+    'Blocks non-Capacitor localhost, port-suffixed, 127.0.0.1, scheme-spoofed, and domain-spoofed origins in production'
+  );
+  assert(
+    isOriginAllowed('https://localhost', prodEnv) === true,
+    'Allows exact Capacitor Android WebView origin (https://localhost) in production'
+  );
+  assert(
+    isOriginAllowed('https://localhost', { ...prodEnv, ALLOW_CAPACITOR_ANDROID: 'false' }) ===
+      false &&
+      isOriginAllowed('https://localhost', {
+        NODE_ENV: 'production',
+        CLIENT_URL: 'https://fintrack-app.vercel.app, https://localhost',
+        ALLOW_CAPACITOR_ANDROID: 'false',
+      }) === false,
+    'Respects ALLOW_CAPACITOR_ANDROID=false override in production even if listed in CLIENT_URL'
   );
   assert(
     isOriginAllowed('https://untrusted.com', prodEnv) === false,
@@ -135,6 +156,7 @@ async function runTests() {
     NODE_ENV: process.env.NODE_ENV,
     CLIENT_URL: process.env.CLIENT_URL,
     FRONTEND_URL: process.env.FRONTEND_URL,
+    ALLOW_CAPACITOR_ANDROID: process.env.ALLOW_CAPACITOR_ANDROID,
   };
 
   let server;
@@ -227,10 +249,77 @@ async function runTests() {
       'Rejects http://127.0.0.1:5173 in production without HTTP 500'
     );
 
-    const healthNoOrigin = await httpRequest(baseUrl, '/');
+    const capacitorProdPreflight = await httpRequest(baseUrl, '/api/auth/login', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://localhost',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'Content-Type, Authorization',
+      },
+    });
     assert(
-      healthNoOrigin.status === 200 && Boolean(healthNoOrigin.body?.message),
-      'Preserves originless health check GET / (HTTP 200)'
+      capacitorProdPreflight.status === 204 &&
+        capacitorProdPreflight.headers['access-control-allow-origin'] === 'https://localhost' &&
+        capacitorProdPreflight.headers['access-control-allow-credentials'] === 'true' &&
+        (capacitorProdPreflight.headers['access-control-allow-methods'] || '').includes('POST') &&
+        (capacitorProdPreflight.headers['vary'] || '').toLowerCase().includes('origin'),
+      'Allows exact Capacitor Android origin https://localhost OPTIONS preflight with credentials and Vary: Origin in production'
+    );
+
+    const capacitorProdHealthGet = await httpRequest(baseUrl, '/api/health', {
+      headers: { Origin: 'https://localhost' },
+    });
+    assert(
+      capacitorProdHealthGet.status === 200 &&
+        capacitorProdHealthGet.body?.status === 'ok' &&
+        capacitorProdHealthGet.body?.service === 'fintrack-api' &&
+        capacitorProdHealthGet.headers['access-control-allow-origin'] === 'https://localhost' &&
+        capacitorProdHealthGet.headers['access-control-allow-credentials'] === 'true',
+      'Allows exact Capacitor Android origin https://localhost GET /api/health with CORS headers in production'
+    );
+
+    process.env.ALLOW_CAPACITOR_ANDROID = 'false';
+    const capacitorDisabledPreflight = await httpRequest(baseUrl, '/api/auth/login', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://localhost',
+        'Access-Control-Request-Method': 'POST',
+      },
+    });
+    assert(
+      capacitorDisabledPreflight.status !== 500 &&
+        capacitorDisabledPreflight.headers['access-control-allow-origin'] === undefined &&
+        capacitorDisabledPreflight.headers['access-control-allow-credentials'] === undefined,
+      'Blocks https://localhost over HTTP when ALLOW_CAPACITOR_ANDROID=false'
+    );
+
+    const vercelStillAllowedWhenCapDisabled = await httpRequest(baseUrl, '/api/health', {
+      headers: { Origin: 'https://fintrack-prod.vercel.app' },
+    });
+    assert(
+      vercelStillAllowedWhenCapDisabled.status === 200 &&
+        vercelStillAllowedWhenCapDisabled.headers['access-control-allow-origin'] ===
+          'https://fintrack-prod.vercel.app' &&
+        vercelStillAllowedWhenCapDisabled.headers['access-control-allow-credentials'] === 'true',
+      'Preserves configured Vercel origin when ALLOW_CAPACITOR_ANDROID=false'
+    );
+    delete process.env.ALLOW_CAPACITOR_ANDROID;
+
+    const capacitorPortRejected = await httpRequest(baseUrl, '/', {
+      headers: { Origin: 'https://localhost:5173' },
+    });
+    assert(
+      capacitorPortRejected.status !== 500 &&
+        capacitorPortRejected.headers['access-control-allow-origin'] === undefined,
+      'Rejects https://localhost:5173 in production without HTTP 500'
+    );
+
+    const healthNoOrigin = await httpRequest(baseUrl, '/api/health');
+    assert(
+      healthNoOrigin.status === 200 &&
+        healthNoOrigin.body?.status === 'ok' &&
+        healthNoOrigin.body?.service === 'fintrack-api',
+      'Preserves originless health check GET /api/health (HTTP 200)'
     );
 
     // Wildcard env rejection over HTTP
@@ -292,6 +381,12 @@ async function runTests() {
 
     if (originalEnv.FRONTEND_URL === undefined) delete process.env.FRONTEND_URL;
     else process.env.FRONTEND_URL = originalEnv.FRONTEND_URL;
+
+    if (originalEnv.ALLOW_CAPACITOR_ANDROID === undefined) {
+      delete process.env.ALLOW_CAPACITOR_ANDROID;
+    } else {
+      process.env.ALLOW_CAPACITOR_ANDROID = originalEnv.ALLOW_CAPACITOR_ANDROID;
+    }
 
     if (server) {
       await new Promise((resolve) => server.close(resolve));
