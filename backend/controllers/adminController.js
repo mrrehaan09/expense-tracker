@@ -8,6 +8,7 @@ import AuditLog from '../models/AuditLog.js';
 import LoginHistory from '../models/LoginHistory.js';
 import Feedback from '../models/Feedback.js';
 import { sendPasswordResetEmail } from '../services/emailService.js';
+import { ADMIN_USER_EXCLUSION, sanitizeAdminUserRecord } from '../utils/userAuthHelper.js';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -208,11 +209,11 @@ export const getAdminUsers = async (req, res) => {
     const sortField = allowedSortFields.includes(sortBy) ? sortBy : 'createdAt';
     const sortDirection = sortOrder === 'asc' ? 1 : -1;
 
-    // Fetch users with count in parallel (strictly exclude password)
+    // Fetch users with count in parallel (strictly exclude sensitive auth fields)
     const [totalUsers, users] = await Promise.all([
       User.countDocuments(filter),
       User.find(filter)
-        .select('-password -__v')
+        .select(ADMIN_USER_EXCLUSION)
         .sort({ [sortField]: sortDirection })
         .skip(skip)
         .limit(limit)
@@ -251,7 +252,7 @@ export const getAdminUsers = async (req, res) => {
       const groupCount = groupMap.get(uIdStr) || 0;
 
       return {
-        ...u,
+        ...sanitizeAdminUserRecord(u),
         transactionCount: txInfo.count,
         totalSpent: txInfo.totalSpent,
         groupCount,
@@ -283,7 +284,7 @@ export const getAdminUserById = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid user ID format.' });
     }
 
-    const user = await User.findById(id).select('-password -__v').lean();
+    const user = await User.findById(id).select(ADMIN_USER_EXCLUSION).lean();
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found.' });
     }
@@ -332,7 +333,7 @@ export const getAdminUserById = async (req, res) => {
     res.status(200).json({
       success: true,
       user: {
-        ...user,
+        ...sanitizeAdminUserRecord(user),
         financialSummary: {
           totalIncome,
           totalExpense,

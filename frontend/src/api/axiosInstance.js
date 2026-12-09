@@ -28,9 +28,30 @@ api.interceptors.response.use(
     const status = error.response?.status;
     const requestUrl = error.config?.url || '';
 
-    // Do not intercept login or register endpoint 401s (these represent invalid credentials)
-    const isAuthRequest =
-      requestUrl.includes('/auth/login') || requestUrl.includes('/auth/register');
+    // Do not intercept login/register/Google-challenge 401s or credential-check 401s
+    // during account linking so failed verification never wipes an active session.
+    const responseCode = error.response?.data?.code;
+    const isPublicAuthRequest =
+      requestUrl.includes('/auth/login') ||
+      requestUrl.includes('/auth/register') ||
+      requestUrl.includes('/auth/google/link-confirm') ||
+      /\/auth\/google(?:$|\?)/.test(requestUrl);
+
+    const isLinkingCredentialError =
+      (requestUrl.includes('/auth/google/link') ||
+        requestUrl.includes('/auth/set-password') ||
+        requestUrl.includes('/auth/change-password')) &&
+      [
+        'INVALID_PASSWORD',
+        'INVALID_CURRENT_PASSWORD',
+        'INVALID_GOOGLE_TOKEN',
+        'GOOGLE_AUDIENCE_MISMATCH',
+        'GOOGLE_INVALID_ISSUER',
+        'GOOGLE_TOKEN_EXPIRED',
+        'GOOGLE_EMAIL_NOT_VERIFIED',
+      ].includes(responseCode);
+
+    const isAuthRequest = isPublicAuthRequest || isLinkingCredentialError;
 
     if (status === 401 && !isAuthRequest) {
       // Clear expired authentication data

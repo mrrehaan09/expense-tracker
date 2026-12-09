@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useExpenses } from '../context/ExpenseContext';
 import { ChartSkeleton, StatCardSkeleton } from '../components/LoadingSkeleton';
 import {
@@ -15,6 +16,7 @@ import {
   Tooltip,
   CartesianGrid,
   Legend,
+  ReferenceLine,
 } from 'recharts';
 import {
   TrendingUp,
@@ -25,16 +27,22 @@ import {
   CreditCard,
   Percent,
   FileDown,
+  CalendarRange,
+  ChevronDown,
+  AlertCircle,
+  RotateCw,
 } from 'lucide-react';
 import { formatINR, formatCompactINR } from '../utils/formatters';
 import {
   buildIncomeCategoryStats,
-  buildMonthlyTrendData,
   buildPaymentMethodStats,
   calculateSavingsRate,
+  formatMoMComparisonBadge,
   getExpensePaymentChannels,
   normalizeExpenseCategories,
+  resolveAnalyticsLedgerState,
 } from '../utils/analyticsHelpers';
+import { buildMonthTransactionsUrl } from '../utils/explorerHelpers';
 
 const PIE_COLORS = [
   '#E87935', // Primary Gold
@@ -47,6 +55,16 @@ const PIE_COLORS = [
   '#B89455', // Secondary Gold
   '#FB7185', // Coral
   '#64748B', // Slate
+  '#EF4444', // Red
+  '#FF5733', // Orange
+  '#3498DB', // Blue
+  '#8A2BE2', // Violet
+  '#FFD700', // Gold
+  '#00FF00', // Green
+  '#00FFFF', // Cyan
+  '#FF00FF', // Magenta
+  '#FFA500', // Orange
+  '#808080', // Gray
 ];
 
 const CHART_MARGIN = { top: 10, right: 10, left: -10, bottom: 0 };
@@ -65,11 +83,12 @@ const getMinBarPointSize = (value) => (Number(value) > 0 ? 3 : 0);
 // Custom Tooltip for Recharts matching Light Glassmorphism + Warm Orange
 function AnalyticsTooltip({ active, payload, label }) {
   if (active && payload && payload.length) {
+    const displayLabel = payload[0]?.payload?.fullLabel || label;
     return (
       <div className="glass-elevated text-[#263238] p-3 rounded-xl text-xs space-y-1.5 min-w-[150px]">
-        {label && (
+        {displayLabel && (
           <div className="text-[#5C6672] font-semibold border-b border-[#263238]/[0.10] pb-1">
-            {label}
+            {displayLabel}
           </div>
         )}
         {payload.map((item, index) => (
@@ -84,7 +103,7 @@ function AnalyticsTooltip({ active, payload, label }) {
               </span>
             </span>
             <span className="font-bold text-[#263238] tracking-tight">
-              {formatINR(item.value)}
+              {item.dataKey === 'savingsRate' ? `${item.value}%` : formatINR(item.value)}
             </span>
           </div>
         ))}
@@ -97,12 +116,42 @@ function AnalyticsTooltip({ active, payload, label }) {
 export default function AnalyticsPage() {
   const {
     loading,
+    error,
+    fetchExpenses,
     summary,
     categoryBreakdown,
-    monthlyStats,
     transactions,
+    monthlyAnalytics,
+    selectedMonthlyYear,
+    setSelectedMonthlyYear,
+    availableMonthlyYears,
+    monthlyLoading,
+    monthlyError,
+    refreshMonthlyAnalytics,
     setIsExportModalOpen,
   } = useExpenses();
+
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (location.hash === '#historical-monthly-analysis') {
+      const targetEl = document.getElementById('historical-monthly-analysis');
+      if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }, [location.hash, loading]);
+  const handleMonthDrillDown = (period) => {
+    const url = buildMonthTransactionsUrl(period);
+    if (url) navigate(url);
+  };
+  const handleChartBarClick = (barData) => {
+    const payload = barData?.payload || barData;
+    if (payload?.startDate && payload?.endDate) {
+      handleMonthDrillDown(payload);
+    }
+  };
 
   // 1. Savings rate calculation
   const savingsRate = calculateSavingsRate(summary.totalIncome, summary.totalExpense);
@@ -125,13 +174,23 @@ export default function AnalyticsPage() {
     [transactions, summary.totalIncome]
   );
 
-  // 5. Monthly Trend Data with Net Savings
-  const monthlyTrendData = useMemo(
-    () => buildMonthlyTrendData(monthlyStats),
-    [monthlyStats]
-  );
+  // 5. Historical Monthly Analytics Data (timezone-aware from backend)
+  const monthlyPeriods = monthlyAnalytics?.months || [];
+  const monthlyTotals = monthlyAnalytics?.totals || {
+    income: 0,
+    expense: 0,
+    savings: 0,
+    savingsRate: 0,
+    transactionCount: 0,
+  };
+  const activeYearValue =
+    selectedMonthlyYear !== null
+      ? String(selectedMonthlyYear)
+      : String(monthlyAnalytics?.selectedYear ?? '');
+  const monthlyXAxisKey = activeYearValue === 'all' ? 'fullLabel' : 'label';
 
-  const hasData = transactions.length > 0;
+  const hasData = transactions.length > 0 || monthlyPeriods.length > 0;
+  const ledgerState = resolveAnalyticsLedgerState({ loading, error, hasData });
 
   return (
     <div className="space-y-6">
@@ -144,7 +203,7 @@ export default function AnalyticsPage() {
             </h2>
             <span className="text-xs font-semibold text-[#1E8E5A] bg-[#1E8E5A]/15 border border-[#1E8E5A]/30 px-2.5 py-0.5 rounded-full flex items-center gap-1">
               <TrendingUp className="w-3 h-3 text-[#1E8E5A]" />
-              Real MongoDB Sync
+              Real Time Sync
             </span>
           </div>
           <p className="text-[#5C6672] text-xs sm:text-sm">
@@ -248,7 +307,50 @@ export default function AnalyticsPage() {
       </div>
 
       {/* ── Main Charts Grid ──────────────────────────────────────── */}
-      {!hasData && !loading ? (
+      {ledgerState === 'ready' && error && (
+        <div
+          role="alert"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs sm:text-sm text-amber-900"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => fetchExpenses?.()}
+            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-xs font-bold text-amber-900 hover:bg-amber-100 transition cursor-pointer shrink-0 self-start sm:self-auto inline-flex items-center gap-1.5"
+          >
+            <RotateCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
+
+      {ledgerState === 'error' ? (
+        <div
+          role="alert"
+          className="glass-panel rounded-2xl p-8 sm:p-10 text-center border border-red-200 bg-red-50/70"
+        >
+          <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-3 border border-red-200">
+            <AlertCircle className="w-6 h-6" />
+          </div>
+          <h3 className="text-base font-bold text-[#263238] mb-1">
+            Unable to Load Analytics Data
+          </h3>
+          <p className="text-xs sm:text-sm text-[#5C6672] max-w-md mx-auto mb-4">
+            {error}
+          </p>
+          <button
+            type="button"
+            onClick={() => fetchExpenses?.()}
+            className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#263238] hover:bg-[#1a2327] text-white text-xs font-bold transition shadow-sm cursor-pointer"
+          >
+            <RotateCw className="w-4 h-4" />
+            <span>Retry</span>
+          </button>
+        </div>
+      ) : ledgerState === 'empty' ? (
         <div className="text-center py-16 px-4 bg-white rounded-2xl border border-dashed border-[#263238]/[0.10]">
           <PieIcon className="w-12 h-12 text-[#7B8490] mx-auto mb-3" />
           <h3 className="text-base font-bold text-[#263238]">
@@ -260,6 +362,118 @@ export default function AnalyticsPage() {
         </div>
       ) : (
         <>
+          {/* Historical Monthly Analysis Controls & Period Totals */}
+          <div
+            id="historical-monthly-analysis"
+            className="glass-surface rounded-2xl p-4 sm:p-6 minimal-card space-y-4 scroll-mt-24"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="w-8 h-8 rounded-lg bg-[#FFF4EA] text-[#E87935] flex items-center justify-center border border-[#F2A65A]/40 shrink-0">
+                    <CalendarRange className="w-4 h-4" aria-hidden="true" />
+                  </div>
+                  <h3 className="text-base font-bold text-[#263238]">
+                    Historical Monthly Analysis
+                  </h3>
+                  {monthlyLoading && monthlyPeriods.length > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/45">
+                      <RotateCw className="w-2.5 h-2.5 animate-spin text-[#E87935]" aria-hidden="true" />
+                      Updating...
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-[#5C6672] mt-1">
+                  {activeYearValue === 'all'
+                    ? 'Showing all historically active months'
+                    : `Showing 12-month performance for ${activeYearValue || 'current year'}`}
+                  {' · '}
+                  {monthlyTotals.transactionCount} transaction{monthlyTotals.transactionCount === 1 ? '' : 's'}
+                </p>
+              </div>
+
+              <div className="relative self-start sm:self-auto shrink-0">
+                <select
+                  value={activeYearValue}
+                  onChange={(e) => setSelectedMonthlyYear(e.target.value)}
+                  aria-label="Select analytics year"
+                  className="appearance-none pl-3 pr-8 py-2 text-xs glass-input rounded-xl text-[#1F2933] font-semibold cursor-pointer min-h-[38px]"
+                >
+                  {activeYearValue &&
+                    activeYearValue !== 'all' &&
+                    !availableMonthlyYears.includes(Number(activeYearValue)) && (
+                      <option value={activeYearValue}>{activeYearValue}</option>
+                    )}
+                  {availableMonthlyYears.map((yr) => (
+                    <option key={yr} value={String(yr)}>
+                      Year {yr}
+                    </option>
+                  ))}
+                  <option value="all">All Years</option>
+                </select>
+                <ChevronDown
+                  className="w-3.5 h-3.5 text-[#7B8490] pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+              </div>
+            </div>
+
+            {monthlyError && (
+              <div
+                role="alert"
+                className="p-3 bg-[#D94E5A]/15 border border-[#D94E5A]/30 text-[#B42333] text-xs font-semibold rounded-xl flex items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-words">{monthlyError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={refreshMonthlyAnalytics}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white/80 hover:bg-white rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
+                >
+                  <RotateCw className="w-3 h-3" aria-hidden="true" />
+                  <span>Retry</span>
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+              <div className="p-3 glass-secondary rounded-xl">
+                <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Period Income</span>
+                <span className="text-sm sm:text-base font-black text-[#1E8E5A]">
+                  +{formatINR(monthlyTotals.income)}
+                </span>
+              </div>
+              <div className="p-3 glass-secondary rounded-xl">
+                <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Period Expenses</span>
+                <span className="text-sm sm:text-base font-black text-[#D94E5A]">
+                  -{formatINR(monthlyTotals.expense)}
+                </span>
+              </div>
+              <div className="p-3 glass-secondary rounded-xl">
+                <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Period Net Savings</span>
+                <span
+                  className={`text-sm sm:text-base font-black ${
+                    monthlyTotals.savings < 0 ? 'text-[#D94E5A]' : 'text-[#263238]'
+                  }`}
+                >
+                  {formatINR(monthlyTotals.savings)}
+                </span>
+              </div>
+              <div className="p-3 glass-secondary rounded-xl">
+                <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Period Savings Rate</span>
+                <span
+                  className={`text-sm sm:text-base font-black ${
+                    monthlyTotals.savingsRate < 0 ? 'text-[#D94E5A]' : 'text-[#263238]'
+                  }`}
+                >
+                  {monthlyTotals.savingsRate}%
+                </span>
+              </div>
+            </div>
+          </div>
+
           {/* Chart Row 1: Income vs Expenses & Net Cash Flow Trend */}
           <div className="animate-section-3 grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
             {/* Chart 1: Income vs Expense Monthly Comparative */}
@@ -274,18 +488,18 @@ export default function AnalyticsPage() {
               </div>
 
               <div className="h-72 w-full min-w-0">
-                {loading ? (
+                {monthlyLoading && monthlyPeriods.length === 0 ? (
                   <ChartSkeleton height="h-72" />
                 ) : (
                   <ResponsiveContainer width="100%" height={288} minWidth={0}>
                     <BarChart
-                      data={monthlyTrendData}
+                      data={monthlyPeriods}
                       margin={CHART_MARGIN}
                       barGap={6}
                     >
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(38,50,56,0.09)" />
                       <XAxis
-                        dataKey="month"
+                        dataKey={monthlyXAxisKey}
                         tickLine={false}
                         axisLine={AXIS_LINE_STYLE}
                         tick={AXIS_TICK_STYLE}
@@ -311,6 +525,8 @@ export default function AnalyticsPage() {
                         maxBarSize={28}
                         minPointSize={getMinBarPointSize}
                         isAnimationActive={false}
+                        className="cursor-pointer"
+                        onClick={handleChartBarClick}
                       />
                       <Bar
                         name="Expenses"
@@ -320,6 +536,8 @@ export default function AnalyticsPage() {
                         maxBarSize={28}
                         minPointSize={getMinBarPointSize}
                         isAnimationActive={false}
+                        className="cursor-pointer"
+                        onClick={handleChartBarClick}
                       />
                     </BarChart>
                   </ResponsiveContainer>
@@ -334,17 +552,17 @@ export default function AnalyticsPage() {
                   Net Savings & Cash Flow
                 </h3>
                 <p className="text-xs text-[#5C6672] mt-0.5">
-                  Monthly retained savings balance progression
+                  Monthly retained savings balance progression (including deficits below ₹0)
                 </p>
               </div>
 
               <div className="h-72 w-full min-w-0">
-                {loading ? (
+                {monthlyLoading && monthlyPeriods.length === 0 ? (
                   <ChartSkeleton height="h-72" />
                 ) : (
                   <ResponsiveContainer width="100%" height={288} minWidth={0}>
                     <AreaChart
-                      data={monthlyTrendData}
+                      data={monthlyPeriods}
                       margin={CHART_MARGIN}
                     >
                       <defs>
@@ -355,7 +573,7 @@ export default function AnalyticsPage() {
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(38,50,56,0.09)" />
                       <XAxis
-                        dataKey="month"
+                        dataKey={monthlyXAxisKey}
                         tickLine={false}
                         axisLine={AXIS_LINE_STYLE}
                         tick={AXIS_TICK_STYLE}
@@ -366,14 +584,28 @@ export default function AnalyticsPage() {
                         tick={AXIS_TICK_STYLE}
                         tickFormatter={(val) => formatCompactINR(val)}
                       />
+                      <ReferenceLine y={0} stroke="rgba(217, 78, 90, 0.45)" strokeDasharray="3 3" />
                       <Tooltip content={<AnalyticsTooltip />} />
                       <Area
                         type="monotone"
                         name="Net Savings"
-                        dataKey="netSavings"
+                        dataKey="savings"
                         stroke="#E87935"
                         strokeWidth={2}
                         dot={AREA_DOT_STYLE}
+                        activeDot={{
+                          r: 5,
+                          fill: '#E87935',
+                          stroke: '#FFFFFF',
+                          strokeWidth: 2,
+                          cursor: 'pointer',
+                          onClick: (_, event) => {
+                            const payload = event?.payload;
+                            if (payload?.startDate && payload?.endDate) {
+                              handleMonthDrillDown(payload);
+                            }
+                          },
+                        }}
                         fillOpacity={1}
                         fill="url(#colorNetSavings)"
                         isAnimationActive={false}
@@ -383,6 +615,218 @@ export default function AnalyticsPage() {
                 )}
               </div>
             </div>
+          </div>
+
+          {/* Chart Row 1B: Monthly Savings Rate (%) Trend & Breakdown */}
+          <div className="glass-primary rounded-2xl p-5 sm:p-6 shadow-xs minimal-card space-y-5 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-[#263238]">
+                  Savings Rate Trend & Monthly Breakdown
+                </h3>
+                <p className="text-xs text-[#5C6672] mt-0.5">
+                  Monthly savings percentage, transaction count, and month-over-month changes
+                </p>
+              </div>
+            </div>
+
+            <div className="h-64 w-full min-w-0">
+              {monthlyLoading && monthlyPeriods.length === 0 ? (
+                <ChartSkeleton height="h-64" />
+              ) : (
+                <ResponsiveContainer width="100%" height={256} minWidth={0}>
+                  <BarChart data={monthlyPeriods} margin={CHART_MARGIN}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(38,50,56,0.09)" />
+                    <XAxis
+                      dataKey={monthlyXAxisKey}
+                      tickLine={false}
+                      axisLine={AXIS_LINE_STYLE}
+                      tick={AXIS_TICK_STYLE}
+                    />
+                    <YAxis
+                      tickLine={false}
+                      axisLine={false}
+                      tick={AXIS_TICK_STYLE}
+                      tickFormatter={(val) => `${val}%`}
+                    />
+                    <ReferenceLine y={0} stroke="rgba(38,50,56,0.25)" />
+                    <Tooltip content={<AnalyticsTooltip />} />
+                    <Bar
+                      name="Savings Rate"
+                      dataKey="savingsRate"
+                      radius={BAR_RADIUS}
+                      maxBarSize={28}
+                      isAnimationActive={false}
+                      className="cursor-pointer"
+                      onClick={handleChartBarClick}
+                    >
+                      {monthlyPeriods.map((entry) => (
+                        <Cell
+                          key={entry.key}
+                          fill={entry.savingsRate < 0 ? '#D94E5A' : '#1E8E5A'}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+
+            {monthlyPeriods.length > 0 && (
+              <>
+                {/* Mobile Monthly Cards */}
+                <div className="md:hidden space-y-2.5">
+                  {monthlyPeriods.map((m) => {
+                    const savingsMoM = formatMoMComparisonBadge(m.comparison?.savingsDelta, null);
+                    return (
+                      <div
+                        key={`m-${m.key}`}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handleMonthDrillDown(m)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleMonthDrillDown(m);
+                          }
+                        }}
+                        aria-label={`View transactions for ${m.fullLabel}`}
+                        className="p-3.5 glass-secondary rounded-xl space-y-2 text-xs cursor-pointer hover:bg-[#FFF4EA]/70 active:scale-[0.99] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#263238]">{m.fullLabel}</span>
+                          <span className="text-[11px] text-[#5C6672] font-medium">
+                            {m.transactionCount} tx{m.transactionCount === 1 ? '' : 's'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <span className="block text-[10px] text-[#7B8490] uppercase font-bold">Income</span>
+                            <span className="font-bold text-[#1E8E5A]">+{formatINR(m.income)}</span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] text-[#7B8490] uppercase font-bold">Expenses</span>
+                            <span className="font-bold text-[#D94E5A]">-{formatINR(m.expense)}</span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] text-[#7B8490] uppercase font-bold">Net Savings</span>
+                            <span className={`font-bold ${m.savings < 0 ? 'text-[#D94E5A]' : 'text-[#263238]'}`}>
+                              {formatINR(m.savings)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] text-[#7B8490] uppercase font-bold">Rate</span>
+                            <span className={`font-bold ${m.savingsRate < 0 ? 'text-[#D94E5A]' : 'text-[#1E8E5A]'}`}>
+                              {m.savingsRate}%
+                            </span>
+                          </div>
+                        </div>
+                        {savingsMoM && (
+                          <div className="text-[11px] pt-1 border-t border-[#263238]/[0.06]">
+                            <span className="text-[#7B8490]">MoM Savings: </span>
+                            <span
+                              className={
+                                savingsMoM.tone === 'positive'
+                                  ? 'font-semibold text-[#1E8E5A]'
+                                  : savingsMoM.tone === 'negative'
+                                  ? 'font-semibold text-[#D94E5A]'
+                                  : 'font-semibold text-[#5C6672]'
+                              }
+                            >
+                              {savingsMoM.delta >= 0 ? '+' : ''}
+                              {formatINR(savingsMoM.delta)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Monthly Table */}
+                <div className="hidden md:block overflow-x-auto rounded-xl border border-[#263238]/[0.08] bg-white/55">
+                  <table className="w-full text-left border-collapse text-xs min-w-[680px]">
+                    <thead>
+                      <tr className="bg-[#F7F5F1] text-[#5C6672] border-b border-[#263238]/[0.08] text-[11px] font-bold uppercase tracking-wider">
+                        <th className="py-2.5 px-3.5">Month</th>
+                        <th className="py-2.5 px-3.5 text-right">Income</th>
+                        <th className="py-2.5 px-3.5 text-right">Expenses</th>
+                        <th className="py-2.5 px-3.5 text-right">Net Savings</th>
+                        <th className="py-2.5 px-3.5 text-right">Rate</th>
+                        <th className="py-2.5 px-3.5 text-right">Txns</th>
+                        <th className="py-2.5 px-3.5 text-right">MoM Savings</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#263238]/[0.06]">
+                      {monthlyPeriods.map((m) => {
+                        const savingsMoM = formatMoMComparisonBadge(m.comparison?.savingsDelta, null);
+                        return (
+                          <tr
+                            key={m.key}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => handleMonthDrillDown(m)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleMonthDrillDown(m);
+                              }
+                            }}
+                            aria-label={`View transactions for ${m.fullLabel}`}
+                            className="hover:bg-[#FFF4EA]/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#E87935]"
+                          >
+                            <td className="py-2.5 px-3.5 font-bold text-[#263238] whitespace-nowrap">
+                              {m.fullLabel}
+                            </td>
+                            <td className="py-2.5 px-3.5 text-right font-semibold text-[#1E8E5A] whitespace-nowrap">
+                              +{formatINR(m.income)}
+                            </td>
+                            <td className="py-2.5 px-3.5 text-right font-semibold text-[#D94E5A] whitespace-nowrap">
+                              -{formatINR(m.expense)}
+                            </td>
+                            <td
+                              className={`py-2.5 px-3.5 text-right font-bold whitespace-nowrap ${
+                                m.savings < 0 ? 'text-[#D94E5A]' : 'text-[#263238]'
+                              }`}
+                            >
+                              {formatINR(m.savings)}
+                            </td>
+                            <td
+                              className={`py-2.5 px-3.5 text-right font-bold whitespace-nowrap ${
+                                m.savingsRate < 0 ? 'text-[#D94E5A]' : 'text-[#1E8E5A]'
+                              }`}
+                            >
+                              {m.savingsRate}%
+                            </td>
+                            <td className="py-2.5 px-3.5 text-right text-[#5C6672] font-medium">
+                              {m.transactionCount}
+                            </td>
+                            <td className="py-2.5 px-3.5 text-right whitespace-nowrap font-semibold">
+                              {savingsMoM ? (
+                                <span
+                                  className={
+                                    savingsMoM.tone === 'positive'
+                                      ? 'text-[#1E8E5A]'
+                                      : savingsMoM.tone === 'negative'
+                                      ? 'text-[#D94E5A]'
+                                      : 'text-[#7B8490]'
+                                  }
+                                >
+                                  {savingsMoM.delta >= 0 ? '+' : ''}
+                                  {formatINR(savingsMoM.delta)}
+                                </span>
+                              ) : (
+                                <span className="text-[#7B8490]">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Chart Row 2: Category Breakdown (Donut) & Payment Channel Breakdown */}

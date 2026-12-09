@@ -22,11 +22,12 @@ const getMinBarPointSize = (value) => (Number(value) > 0 ? 3 : 0);
 
 function CustomTooltip({ active, payload, label }) {
   if (active && payload && payload.length) {
+    const displayLabel = payload[0]?.payload?.fullLabel || label;
     return (
       <div className="glass-elevated text-[#263238] p-3 rounded-xl text-xs space-y-1.5 min-w-[155px]">
         <div className="flex items-center gap-1.5 text-[#5C6672] font-semibold border-b border-[#263238]/10 pb-1">
           <Calendar className="w-3 h-3 text-[#E87935]" />
-          <span>{label}</span>
+          <span>{displayLabel}</span>
         </div>
         {payload.map((item, index) => (
           <div key={index} className="flex items-center justify-between gap-3">
@@ -48,8 +49,15 @@ function CustomTooltip({ active, payload, label }) {
   return null;
 }
 
-export default function MonthlyChart({ data = [] }) {
+export default function MonthlyChart({ data = [], xAxisKey = 'month', onMonthSelect = null }) {
   const hasData = Array.isArray(data) && data.length > 0;
+
+  const handleBarClick = (barData) => {
+    const payload = barData?.payload || barData;
+    if (onMonthSelect && payload?.startDate && payload?.endDate) {
+      onMonthSelect(payload);
+    }
+  };
 
   return (
     <div className="glass-surface rounded-2xl p-5 sm:p-6 minimal-card flex flex-col justify-between h-full min-w-0">
@@ -99,7 +107,7 @@ export default function MonthlyChart({ data = [] }) {
               >
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(38,50,56,0.08)" />
                 <XAxis
-                  dataKey="month"
+                  dataKey={xAxisKey}
                   tickLine={false}
                   axisLine={X_AXIS_LINE}
                   tick={X_AXIS_TICK}
@@ -125,6 +133,8 @@ export default function MonthlyChart({ data = [] }) {
                   maxBarSize={30}
                   minPointSize={getMinBarPointSize}
                   isAnimationActive={false}
+                  className={onMonthSelect ? 'cursor-pointer' : ''}
+                  onClick={handleBarClick}
                 />
                 <Bar
                   name="Expenses"
@@ -134,6 +144,8 @@ export default function MonthlyChart({ data = [] }) {
                   maxBarSize={30}
                   minPointSize={getMinBarPointSize}
                   isAnimationActive={false}
+                  className={onMonthSelect ? 'cursor-pointer' : ''}
+                  onClick={handleBarClick}
                 />
               </BarChart>
             </ResponsiveContainer>

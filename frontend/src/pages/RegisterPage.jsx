@@ -1,23 +1,33 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Mail, Lock, User, AlertCircle, ArrowRight } from 'lucide-react';
+import { Mail, Lock, User, AlertCircle, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo';
 import Footer from '../components/Footer';
+import GoogleSignInButton from '../components/GoogleSignInButton';
+import LinkGoogleAccountModal from '../components/LinkGoogleAccountModal';
+import { getPostAuthRoute, parseAuthApiError } from '../utils/authHelpers';
 
 export default function RegisterPage() {
-  const { register } = useAuth();
+  const { register, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
 
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' });
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [pendingLinkChallenge, setPendingLinkChallenge] = useState(null);
 
   const handleChange = (e) =>
     setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
 
+  const isBusy = loading || googleLoading;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isBusy) return;
     setError('');
 
     if (!form.name.trim() || !form.email.trim() || !form.password) {
@@ -35,19 +45,47 @@ export default function RegisterPage() {
 
     setLoading(true);
     try {
-      await register(form.name.trim(), form.email.trim(), form.password);
-      navigate('/dashboard');
+      const data = await register(form.name.trim(), form.email.trim(), form.password);
+      navigate(getPostAuthRoute(data?.user));
     } catch (err) {
-      const message =
-        err.response?.data?.message ||
-        (err.code === 'ERR_NETWORK' || !err.response
-          ? 'Unable to connect to the server. Please check your backend URL and network connection.'
-          : 'Registration failed. Please try again.');
-      setError(message);
+      const parsed = parseAuthApiError(err, 'Registration failed. Please try again.');
+      setError(parsed.message);
     } finally {
       setLoading(false);
     }
   };
+
+  const handleGoogleCredential = useCallback(
+    async (credential) => {
+      if (isBusy) return;
+      setError('');
+      setGoogleLoading(true);
+      try {
+        const result = await loginWithGoogle(credential);
+        if (result.requiresLinkConfirmation) {
+          setPendingLinkChallenge({
+            pendingLinkToken: result.pendingLinkToken,
+            email: result.email,
+            expiresInSeconds: result.expiresInSeconds,
+            message: result.message,
+          });
+          return;
+        }
+        if (result.authenticated) {
+          navigate(getPostAuthRoute(result.user));
+        }
+      } catch (err) {
+        const parsed = parseAuthApiError(
+          err,
+          'Google Sign-In failed. Please verify your account or try again.'
+        );
+        setError(parsed.message);
+      } finally {
+        setGoogleLoading(false);
+      }
+    },
+    [isBusy, loginWithGoogle, navigate]
+  );
 
   return (
     <div className="min-h-screen liquid-canvas text-[#263238] flex flex-col relative overflow-hidden">
@@ -97,8 +135,9 @@ export default function RegisterPage() {
                     autoComplete="name"
                     value={form.name}
                     onChange={handleChange}
+                    disabled={isBusy}
                     placeholder="Rahul Sharma"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-xs bg-white/90 border border-[#263238]/12 rounded-xl focus:bg-white focus:outline-none focus:border-[#E87935] focus:ring-2 focus:ring-[#F2A65A]/25 transition text-[#263238] placeholder:text-[#7B8490]/70 font-medium"
+                    className="w-full pl-10 pr-3.5 py-2.5 text-xs glass-input rounded-xl text-[#263238] placeholder:text-[#7B8490]/70 font-medium"
                   />
                 </div>
               </div>
@@ -119,8 +158,9 @@ export default function RegisterPage() {
                     autoComplete="email"
                     value={form.email}
                     onChange={handleChange}
+                    disabled={isBusy}
                     placeholder="name@example.com"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-xs bg-white/90 border border-[#263238]/12 rounded-xl focus:bg-white focus:outline-none focus:border-[#E87935] focus:ring-2 focus:ring-[#F2A65A]/25 transition text-[#263238] placeholder:text-[#7B8490]/70 font-medium"
+                    className="w-full pl-10 pr-3.5 py-2.5 text-xs glass-input rounded-xl text-[#263238] placeholder:text-[#7B8490]/70 font-medium"
                   />
                 </div>
               </div>
@@ -137,13 +177,22 @@ export default function RegisterPage() {
                   <input
                     id="register-password"
                     name="password"
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     autoComplete="new-password"
                     value={form.password}
                     onChange={handleChange}
+                    disabled={isBusy}
                     placeholder="At least 6 characters"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-xs bg-white/90 border border-[#263238]/12 rounded-xl focus:bg-white focus:outline-none focus:border-[#E87935] focus:ring-2 focus:ring-[#F2A65A]/25 transition text-[#263238] placeholder:text-[#7B8490]/70 font-medium"
+                    className="w-full pl-10 pr-10 py-2.5 text-xs glass-input rounded-xl text-[#263238] placeholder:text-[#7B8490]/70 font-medium"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7B8490] hover:text-[#263238] p-1 cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
 
@@ -159,25 +208,43 @@ export default function RegisterPage() {
                   <input
                     id="register-confirm"
                     name="confirm"
-                    type="password"
+                    type={showConfirm ? 'text' : 'password'}
                     autoComplete="new-password"
                     value={form.confirm}
                     onChange={handleChange}
+                    disabled={isBusy}
                     placeholder="Re-enter password"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-xs bg-white/90 border border-[#263238]/12 rounded-xl focus:bg-white focus:outline-none focus:border-[#E87935] focus:ring-2 focus:ring-[#F2A65A]/25 transition text-[#263238] placeholder:text-[#7B8490]/70 font-medium"
+                    className="w-full pl-10 pr-10 py-2.5 text-xs glass-input rounded-xl text-[#263238] placeholder:text-[#7B8490]/70 font-medium"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirm((prev) => !prev)}
+                    aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7B8490] hover:text-[#263238] p-1 cursor-pointer"
+                  >
+                    {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={isBusy}
                 className="w-full mt-2 py-2.5 px-4 glass-btn-primary text-xs font-bold rounded-xl flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 <span>{loading ? 'Creating Account...' : 'Create Account'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </form>
+
+            <GoogleSignInButton
+              onCredential={handleGoogleCredential}
+              onError={(msg) => setError(msg)}
+              disabled={loading}
+              loading={googleLoading}
+              text="signup_with"
+              dividerLabel="or sign up with Google"
+            />
 
             <div className="pt-4 border-t border-[#263238]/[0.09] text-center text-xs text-[#7B8490]">
               Already have an account?{' '}
@@ -191,6 +258,21 @@ export default function RegisterPage() {
           </div>
         </div>
       </div>
+
+      {Boolean(pendingLinkChallenge) && (
+        <LinkGoogleAccountModal
+          isOpen
+          challengeData={pendingLinkChallenge}
+          onCancel={() => {
+            setPendingLinkChallenge(null);
+            setError('');
+          }}
+          onSuccess={(data) => {
+            setPendingLinkChallenge(null);
+            navigate(getPostAuthRoute(data?.user));
+          }}
+        />
+      )}
 
       <Footer compact />
     </div>

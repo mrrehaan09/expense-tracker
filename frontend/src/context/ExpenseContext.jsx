@@ -1,6 +1,11 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import api from '../api/axiosInstance';
 import { useAuth } from './AuthContext';
+import {
+  createEmptyMonthlyAnalyticsState,
+  fetchMonthlyAnalyticsRequest,
+  normalizeSelectedMonthlyYear,
+} from '../utils/analyticsHelpers';
 
 const ExpenseContext = createContext(null);
 
@@ -23,6 +28,15 @@ export function ExpenseProvider({ children }) {
   const [editingTransaction, setEditingTransaction] = useState(null);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [groups, setGroups] = useState([]);
+
+  // Historical monthly analytics state (isolated from all-time expense totals)
+  const [monthlyAnalytics, setMonthlyAnalytics] = useState(createEmptyMonthlyAnalyticsState);
+  const [selectedMonthlyYear, setSelectedMonthlyYearState] = useState(null);
+  const [monthlyLoading, setMonthlyLoading] = useState(false);
+  const [monthlyError, setMonthlyError] = useState('');
+  const monthlyAbortRef = useRef(null);
+  const monthlyRequestIdRef = useRef(0);
+  const fetchMonthlyRef = useRef(null);
 
   const [data, setData] = useState({
     summary: {
@@ -51,6 +65,73 @@ export function ExpenseProvider({ children }) {
       console.error('Failed to load groups:', err);
     }
   }, [user]);
+
+  const fetchMonthlyAnalytics = useCallback(
+    async (yearOverride = selectedMonthlyYear) => {
+      if (!user) {
+        if (monthlyAbortRef.current) {
+          monthlyAbortRef.current.abort();
+        }
+        setMonthlyAnalytics(createEmptyMonthlyAnalyticsState());
+        setMonthlyLoading(false);
+        setMonthlyError('');
+        return;
+      }
+
+      if (monthlyAbortRef.current) {
+        monthlyAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      monthlyAbortRef.current = controller;
+      const requestId = ++monthlyRequestIdRef.current;
+
+      setMonthlyLoading(true);
+      setMonthlyError('');
+
+      try {
+        const normalized = await fetchMonthlyAnalyticsRequest({
+          apiClient: api,
+          year: yearOverride,
+          tzOffset: new Date().getTimezoneOffset(),
+          signal: controller.signal,
+        });
+        if (requestId === monthlyRequestIdRef.current) {
+          setMonthlyAnalytics(normalized);
+        }
+      } catch (err) {
+        if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') {
+          return;
+        }
+        if (requestId === monthlyRequestIdRef.current) {
+          setMonthlyError(
+            err.response?.data?.message || err.message || 'Unable to load monthly analytics.'
+          );
+        }
+      } finally {
+        if (requestId === monthlyRequestIdRef.current) {
+          setMonthlyLoading(false);
+        }
+      }
+    },
+    [user, selectedMonthlyYear]
+  );
+
+  useEffect(() => {
+    fetchMonthlyRef.current = fetchMonthlyAnalytics;
+  }, [fetchMonthlyAnalytics]);
+
+  useEffect(() => {
+    fetchMonthlyAnalytics(selectedMonthlyYear);
+    return () => {
+      if (monthlyAbortRef.current) {
+        monthlyAbortRef.current.abort();
+      }
+    };
+  }, [fetchMonthlyAnalytics, selectedMonthlyYear]);
+
+  const setSelectedMonthlyYear = useCallback((year) => {
+    setSelectedMonthlyYearState(normalizeSelectedMonthlyYear(year));
+  }, []);
 
   // Fetch real data from MongoDB backend with automated cold-start retry
   const fetchExpenses = useCallback(async (isSilent = false, maxRetries = 2) => {
@@ -81,6 +162,9 @@ export function ExpenseProvider({ children }) {
           });
           setError('');
           fetchGroups();
+          if (isSilent && fetchMonthlyRef.current) {
+            fetchMonthlyRef.current();
+          }
           break; // Succeeded! Break out of retry loop
         } else {
           throw new Error(res.data?.message || 'Failed to fetch expenses');
@@ -250,6 +334,14 @@ export function ExpenseProvider({ children }) {
     categoryBreakdown: data.categoryBreakdown,
     monthlyStats: data.monthlyStats,
     transactions: data.transactions,
+    monthlyAnalytics,
+    selectedMonthlyYear,
+    setSelectedMonthlyYear,
+    availableMonthlyYears: monthlyAnalytics.availableYears,
+    monthlyLoading,
+    monthlyError,
+    fetchMonthlyAnalytics,
+    refreshMonthlyAnalytics: () => fetchMonthlyAnalytics(selectedMonthlyYear),
     groups,
     fetchGroups,
     createGroup,

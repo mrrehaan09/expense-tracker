@@ -1,5 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
+import NightCursorGlow from './components/NightCursorGlow';
 import { ExpenseProvider } from './context/ExpenseContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import SuperAdminRoute from './components/SuperAdminRoute';
@@ -11,6 +13,7 @@ import DashboardPage from './pages/DashboardPage';
 import TransactionsPage from './pages/TransactionsPage';
 import GroupsPage from './pages/GroupsPage';
 import AnalyticsPage from './pages/AnalyticsPage';
+import SettingsPage from './pages/SettingsPage';
 import SuperAdminDashboardPage from './pages/admin/SuperAdminDashboardPage';
 import SuperAdminUsersPage from './pages/admin/SuperAdminUsersPage';
 import SuperAdminUserDossierPage from './pages/admin/SuperAdminUserDossierPage';
@@ -19,7 +22,9 @@ import SuperAdminAuditLogsPage from './pages/admin/SuperAdminAuditLogsPage';
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <ThemeProvider>
+      <NightCursorGlow />
+      <BrowserRouter>
       <AuthProvider>
         <Routes>
           {/* Public Routes */}
@@ -40,6 +45,7 @@ export default function App() {
             <Route path="/transactions" element={<TransactionsPage />} />
             <Route path="/groups" element={<GroupsPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
           </Route>
 
           {/* Protected Super Admin Console Routes */}
@@ -64,5 +70,6 @@ export default function App() {
         </Routes>
       </AuthProvider>
     </BrowserRouter>
+    </ThemeProvider>
   );
 }

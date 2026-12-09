@@ -24,6 +24,31 @@ export const formatAdminDate = (value, withTime = false) => {
   }).format(date);
 };
 
+const parseValidDate = (value) => {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string' && !value.trim()) return null;
+  if (!(value instanceof Date) && typeof value !== 'string' && typeof value !== 'number') {
+    return null;
+  }
+  if (typeof value === 'number' && !Number.isFinite(value)) return null;
+  const parsed = value instanceof Date ? new Date(value.getTime()) : new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+export const formatTransactionDate = (
+  primaryDate,
+  fallbackDate = null,
+  fallbackLabel = 'Date unavailable'
+) => {
+  const validDate = parseValidDate(primaryDate) || parseValidDate(fallbackDate);
+  if (!validDate) return fallbackLabel;
+  return validDate.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+};
+
 /**
  * Compact Indian currency formatting for charts/axes
  * Example: 150000 -> "₹1.5L", 25000 -> "₹25k"

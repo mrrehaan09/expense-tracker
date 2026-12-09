@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useExpenses } from '../context/ExpenseContext';
+import { useTheme } from '../context/ThemeContext';
 import Sidebar from './Sidebar';
 import Footer from './Footer';
 import AddTransactionModal from './AddTransactionModal';
 import ExportPdfModal from './ExportPdfModal';
+import AccountSecurityModal from './AccountSecurityModal';
 import {
   Menu,
   Plus,
@@ -12,11 +14,15 @@ import {
   Calendar,
   AlertCircle,
   FileDown,
+  Sun,
+  Moon,
 } from 'lucide-react';
 
 export default function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
   const location = useLocation();
+  const { isDark, toggleTheme } = useTheme();
 
   const {
     user,
@@ -40,6 +46,7 @@ export default function AppLayout() {
       '/transactions': 'Transaction Ledger',
       '/groups': 'Expense Groups',
       '/analytics': 'Analytics & Insights',
+      '/settings': 'Account Settings',
     }[location.pathname] || 'FinTrack';
 
   const [todayFormatted] = useState(() =>
@@ -54,7 +61,14 @@ export default function AppLayout() {
   return (
     <div className="min-h-screen liquid-canvas text-[#263238] flex">
       {/* 1. Sidebar */}
-      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <Sidebar
+        isOpen={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        onOpenSecurity={() => {
+          setSidebarOpen(false);
+          setIsSecurityModalOpen(true);
+        }}
+      />
 
       {/* 2. Main Content Container */}
       <div className="flex-1 flex flex-col min-w-0">
@@ -95,6 +109,20 @@ export default function AppLayout() {
             >
               <FileDown className="w-3.5 h-3.5 text-[#E87935]" />
               <span className="hidden md:inline">Export PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={isDark ? 'Switch to Day Mode' : 'Switch to Night Mode'}
+              aria-label={isDark ? 'Switch to Day Mode' : 'Switch to Night Mode'}
+              className="p-2 text-[#5C6672] hover:text-[#263238] hover:bg-white/75 rounded-xl transition border border-transparent hover:border-white/70 cursor-pointer shrink-0"
+            >
+              {isDark ? (
+                <Sun className="w-4 h-4 text-[#A855F7]" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
             </button>
 
             <button
@@ -149,7 +177,7 @@ export default function AppLayout() {
 
         {/* Routed Page Outlet */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          <Outlet />
+          <Outlet context={{ onOpenSecurity: () => setIsSecurityModalOpen(true) }} />
         </main>
 
         {/* Global Footer with GitHub Branding */}
@@ -173,6 +201,14 @@ export default function AppLayout() {
         user={user}
         defaultPreset="this_month"
       />
+
+      {/* Account & Google Sign-In Security Modal */}
+      {isSecurityModalOpen && (
+        <AccountSecurityModal
+          isOpen={isSecurityModalOpen}
+          onClose={() => setIsSecurityModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

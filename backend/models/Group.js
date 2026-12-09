@@ -23,7 +23,9 @@ const groupSchema = new mongoose.Schema(
     color: {
       type: String,
       trim: true,
-      default: '#4f46e5', // Brand indigo accent
+      uppercase: true,
+      default: '#4F46E5', // Brand indigo accent
+      match: [/^#[0-9A-F]{6}$/, 'Color must be a valid 6-digit hex code (e.g. #4F46E5)'],
     },
   },
   { timestamps: true }

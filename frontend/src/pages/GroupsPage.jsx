@@ -3,6 +3,13 @@ import { useExpenses } from '../context/ExpenseContext';
 import { formatINR, getPaymentBadge } from '../utils/formatters';
 import ExportPdfModal from '../components/ExportPdfModal';
 import AddTransactionModal from '../components/AddTransactionModal';
+import ConfirmDialog from '../components/ConfirmDialog';
+import {
+  buildDeleteGroupDialogCopy,
+  buildDeleteTransactionDialogCopy,
+  extractMutationErrorMessage,
+  resolveGroupsViewState,
+} from '../utils/groupDialogHelpers';
 import {
   Users,
   Plus,
@@ -39,6 +46,9 @@ export default function GroupsPage() {
     groups = [],
     transactions = [],
     user,
+    loading = false,
+    error = '',
+    fetchExpenses,
     createGroup,
     updateGroup,
     deleteGroup,
@@ -46,6 +56,12 @@ export default function GroupsPage() {
     deleteTransaction,
     openEditTransactionModal,
   } = useExpenses();
+
+  const groupsViewState = resolveGroupsViewState({
+    loading,
+    error,
+    groupCount: groups.length,
+  });
 
   // Active view & modals state
   const [selectedGroupId, setSelectedGroupId] = useState(null);
@@ -67,9 +83,13 @@ export default function GroupsPage() {
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [exportTargetGroup, setExportTargetGroup] = useState('all');
 
-  // Transaction reassign state
+  // Transaction reassign & delete state
   const [reassigningTxId, setReassigningTxId] = useState(null);
   const [deletingTxId, setDeletingTxId] = useState(null);
+  const [pageError, setPageError] = useState('');
+  const [pendingDeleteGroup, setPendingDeleteGroup] = useState(null);
+  const [isDeletingGroup, setIsDeletingGroup] = useState(false);
+  const [pendingDeleteTx, setPendingDeleteTx] = useState(null);
 
   // Global KPI calculations for groups
   const { totalGroupExpense, totalGroupIncome, totalGroupCount, totalGroupNet } = useMemo(() => {
@@ -152,28 +172,34 @@ export default function GroupsPage() {
     }
   };
 
-  // Handle Delete Group
-  const handleDeleteGroup = async (group, e) => {
+  // Open Delete Group Confirmation Dialog
+  const handleDeleteGroup = (group, e) => {
     if (e) e.stopPropagation();
-    const confirmed = window.confirm(
-      `Delete expense group "${group.title}"?\n\nNOTE: All ${
-        group.transactionCount || 0
-      } associated transactions will NOT be deleted. They will automatically be moved to your Personal Expenses.`
-    );
+    setPageError('');
+    setPendingDeleteGroup(group);
+  };
 
-    if (!confirmed) return;
+  const handleConfirmDeleteGroup = async () => {
+    if (!pendingDeleteGroup || isDeletingGroup) return;
+    setIsDeletingGroup(true);
+    setPageError('');
 
     try {
-      const res = await deleteGroup(group._id);
+      const res = await deleteGroup(pendingDeleteGroup._id);
       if (!res.success) {
-        alert(res.message || 'Failed to delete group');
+        setPageError(extractMutationErrorMessage(res, 'Failed to delete group.'));
+        setPendingDeleteGroup(null);
       } else {
-        if (selectedGroupId === group._id) {
+        if (selectedGroupId === pendingDeleteGroup._id) {
           setSelectedGroupId(null);
         }
+        setPendingDeleteGroup(null);
       }
     } catch (err) {
-      alert(err.message || 'Error deleting group');
+      setPageError(extractMutationErrorMessage(err, 'Error deleting group.'));
+      setPendingDeleteGroup(null);
+    } finally {
+      setIsDeletingGroup(false);
     }
   };
 
@@ -194,27 +220,39 @@ export default function GroupsPage() {
   // Reassign or Remove Transaction from Group
   const handleReassignTx = async (txId, newGroupId) => {
     setReassigningTxId(txId);
+    setPageError('');
     try {
       const res = await updateTransactionGroup(txId, newGroupId || null);
       if (!res.success) {
-        alert(res.message || 'Failed to reassign transaction');
+        setPageError(extractMutationErrorMessage(res, 'Failed to reassign transaction.'));
       }
     } catch (err) {
-      alert(err.message || 'Error updating transaction group');
+      setPageError(extractMutationErrorMessage(err, 'Error updating transaction group.'));
     } finally {
       setReassigningTxId(null);
     }
   };
 
-  // Delete single transaction
-  const handleDeleteTx = async (txId) => {
-    if (!window.confirm('Delete this transaction record?')) return;
+  // Open Delete Transaction Confirmation Dialog
+  const requestDeleteTx = (tx) => {
+    setPageError('');
+    setPendingDeleteTx(tx);
+  };
+
+  const handleConfirmDeleteTx = async () => {
+    if (!pendingDeleteTx || deletingTxId) return;
+    const txId = pendingDeleteTx._id;
     setDeletingTxId(txId);
+    setPageError('');
     try {
       const res = await deleteTransaction(txId);
-      if (!res.success) alert(res.message || 'Failed to delete transaction');
+      if (!res.success) {
+        setPageError(extractMutationErrorMessage(res, 'Failed to delete transaction.'));
+      }
+      setPendingDeleteTx(null);
     } catch (err) {
-      alert(err.message || 'Error deleting transaction');
+      setPageError(extractMutationErrorMessage(err, 'Error deleting transaction.'));
+      setPendingDeleteTx(null);
     } finally {
       setDeletingTxId(null);
     }
@@ -231,6 +269,26 @@ export default function GroupsPage() {
 
   return (
     <div className="space-y-6 animate-fade-in">
+      {pageError && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-xs sm:text-sm text-red-800 shadow-sm"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <span>{pageError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPageError('')}
+            aria-label="Dismiss error"
+            className="p-1 rounded-lg text-red-600 hover:bg-red-100 transition cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* ── KPI Summary Ribbon ────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 items-stretch">
         {/* Total Groups */}
@@ -329,8 +387,65 @@ export default function GroupsPage() {
           </div>
         </div>
 
-        {/* ── Empty State ─────────────────────────────────────────────── */}
-        {groups.length === 0 ? (
+        {/* ── Background Refresh Error Banner (Preserves Existing Cards) ── */}
+        {groupsViewState === 'ready' && error && (
+          <div
+            role="alert"
+            className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs sm:text-sm text-amber-900"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchExpenses?.()}
+              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white border border-amber-300 text-xs font-bold text-amber-900 hover:bg-amber-100 transition cursor-pointer shrink-0 self-start sm:self-auto"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* ── Loading / Error / Empty / Ready States ─────────────────── */}
+        {groupsViewState === 'loading' ? (
+          <div
+            role="status"
+            aria-label="Loading expense groups"
+            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5"
+          >
+            {[1, 2, 3].map((item) => (
+              <div
+                key={item}
+                className="p-5 rounded-2xl border border-[#263238]/[0.08] bg-white/70 animate-pulse space-y-3"
+              >
+                <div className="h-4 w-1/2 rounded bg-[#263238]/10" />
+                <div className="h-3 w-3/4 rounded bg-[#263238]/10" />
+                <div className="h-8 w-1/3 rounded bg-[#263238]/10 mt-4" />
+              </div>
+            ))}
+          </div>
+        ) : groupsViewState === 'error' ? (
+          <div
+            role="alert"
+            className="text-center py-12 px-4 border border-red-200 rounded-2xl bg-red-50/70"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-3 border border-red-200">
+              <AlertCircle className="w-6 h-6" />
+            </div>
+            <h3 className="text-sm font-bold text-[#263238] mb-1">Unable to Load Expense Groups</h3>
+            <p className="text-xs text-[#5C6672] max-w-sm mx-auto mb-4 leading-relaxed">
+              {error}
+            </p>
+            <button
+              type="button"
+              onClick={() => fetchExpenses?.()}
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 bg-[#263238] hover:bg-[#1a2327] text-white text-xs font-bold rounded-xl shadow-xs transition cursor-pointer"
+            >
+              <span>Retry</span>
+            </button>
+          </div>
+        ) : groupsViewState === 'empty' ? (
           <div className="text-center py-12 px-4 border border-dashed border-[#263238]/[0.10] rounded-2xl bg-[#F7F5F1]/70">
             <div className="w-12 h-12 rounded-2xl bg-[#FFF4EA] text-[#E87935] flex items-center justify-center mx-auto mb-3 border border-[#F2A65A]/40">
               <Users className="w-6 h-6" />
@@ -362,7 +477,7 @@ export default function GroupsPage() {
                   className={`relative p-5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between h-full ${
                     isSelected
                       ? 'bg-[#F7F5F1] border-[#E87935] ring-1 ring-[#E87935]/40 shadow-md'
-                      : 'bg-white hover:bg-[#1C1C22] border-[#263238]/[0.10] shadow-xs hover:border-[#263238]/[0.18]'
+                      : 'bg-white hover:bg-[#F7F5F1] border-[#263238]/[0.10] shadow-xs hover:border-[#263238]/[0.18]'
                   }`}
                 >
                   {/* Top Color Accent Line */}
@@ -674,9 +789,10 @@ export default function GroupsPage() {
 
                               <button
                                 type="button"
-                                onClick={() => handleDeleteTx(tx._id)}
+                                onClick={() => requestDeleteTx(tx)}
                                 disabled={deletingTxId === tx._id}
                                 title="Delete transaction"
+                                aria-label={`Delete ${tx.title}`}
                                 className="p-1.5 text-[#5C6672] hover:text-[#D94E5A] hover:bg-[#D94E5A]/15 rounded-lg transition disabled:opacity-40 cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -825,6 +941,28 @@ export default function GroupsPage() {
         user={user}
         defaultPreset="all"
         initialGroup={exportTargetGroup}
+      />
+
+      {/* ── Delete Group Confirmation Dialog ────────────────────────── */}
+      <ConfirmDialog
+        isOpen={Boolean(pendingDeleteGroup)}
+        {...buildDeleteGroupDialogCopy(pendingDeleteGroup)}
+        isSubmitting={isDeletingGroup}
+        onConfirm={handleConfirmDeleteGroup}
+        onCancel={() => {
+          if (!isDeletingGroup) setPendingDeleteGroup(null);
+        }}
+      />
+
+      {/* ── Delete Transaction Confirmation Dialog ──────────────────── */}
+      <ConfirmDialog
+        isOpen={Boolean(pendingDeleteTx)}
+        {...buildDeleteTransactionDialogCopy(pendingDeleteTx, formatINR)}
+        isSubmitting={Boolean(deletingTxId)}
+        onConfirm={handleConfirmDeleteTx}
+        onCancel={() => {
+          if (!deletingTxId) setPendingDeleteTx(null);
+        }}
       />
     </div>
   );

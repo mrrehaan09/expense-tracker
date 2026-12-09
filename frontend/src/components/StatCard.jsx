@@ -1,7 +1,8 @@
+import { Link } from 'react-router-dom';
 import { Wallet, TrendingUp, TrendingDown, ArrowUpRight, ArrowDownRight } from 'lucide-react';
 import { formatINR } from '../utils/formatters';
 
-export default function StatCard({ type, title, amount, subtitle, count }) {
+export default function StatCard({ type, title, amount, subtitle, count, to, ariaLabel }) {
   const formattedAmount = formatINR(amount || 0);
 
   const config = {
@@ -44,8 +45,8 @@ export default function StatCard({ type, title, amount, subtitle, count }) {
   const MainIcon = config.icon;
   const Indicator = config.indicatorIcon;
 
-  return (
-    <div className="glass-surface rounded-2xl p-5 sm:p-6 minimal-card flex flex-col justify-between">
+  const content = (
+    <>
       {/* Top Header Row */}
       <div className="flex items-center justify-between mb-4">
         <span className="text-[11px] font-bold text-[#7B8490] uppercase tracking-wider">
@@ -75,6 +76,24 @@ export default function StatCard({ type, title, amount, subtitle, count }) {
           </span>
         </div>
       </div>
+    </>
+  );
+
+  if (to) {
+    return (
+      <Link
+        to={to}
+        aria-label={ariaLabel || title}
+        className="glass-surface rounded-2xl p-5 sm:p-6 minimal-card flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer"
+      >
+        {content}
+      </Link>
+    );
+  }
+
+  return (
+    <div className="glass-surface rounded-2xl p-5 sm:p-6 minimal-card flex flex-col justify-between">
+      {content}
     </div>
   );
 }

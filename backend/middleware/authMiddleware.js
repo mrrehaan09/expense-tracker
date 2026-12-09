@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
+import { SENSITIVE_AUTH_EXCLUSION } from '../utils/userAuthHelper.js';
 
 const protect = async (req, res, next) => {
   const authHeader = req.headers.authorization;
@@ -17,7 +18,7 @@ const protect = async (req, res, next) => {
 
   try {
     // 1. Fetch user from MongoDB on every protected request
-    const user = await User.findById(decoded.id).select('-password');
+    const user = await User.findById(decoded.id).select(SENSITIVE_AUTH_EXCLUSION);
     if (!user) {
       return res.status(401).json({ message: 'User not found or account removed.' });
     }

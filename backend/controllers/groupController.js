@@ -2,6 +2,19 @@ import mongoose from 'mongoose';
 import Group from '../models/Group.js';
 import Expense from '../models/Expense.js';
 
+const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/;
+
+const validateAndNormalizeColor = (color) => {
+  if (typeof color !== 'string') {
+    return { valid: false, message: 'Color must be a valid 6-digit hex code (e.g. #4F46E5).' };
+  }
+  const trimmed = color.trim();
+  if (!HEX_COLOR_REGEX.test(trimmed)) {
+    return { valid: false, message: 'Color must be a valid 6-digit hex code (e.g. #4F46E5).' };
+  }
+  return { valid: true, value: trimmed.toUpperCase() };
+};
+
 // ─── Helper: Compute Group Metrics from Transaction List ────────────────────
 const computeGroupStats = (transactions = [], groupCreatedAt = new Date()) => {
   let totalIncome = 0;
@@ -105,11 +118,20 @@ export const createGroup = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Description cannot exceed 200 characters' });
     }
 
+    let normalizedColor = '#4F46E5';
+    if (color !== undefined) {
+      const colorResult = validateAndNormalizeColor(color);
+      if (!colorResult.valid) {
+        return res.status(400).json({ success: false, message: colorResult.message });
+      }
+      normalizedColor = colorResult.value;
+    }
+
     const group = await Group.create({
       user: req.user.id,
       title: title.trim(),
       description: description ? description.trim() : '',
-      color: color && color.trim() ? color.trim() : '#4f46e5',
+      color: normalizedColor,
     });
 
     res.status(201).json({
@@ -200,8 +222,12 @@ export const updateGroup = async (req, res) => {
       group.description = description.trim();
     }
 
-    if (color !== undefined && color.trim()) {
-      group.color = color.trim();
+    if (color !== undefined) {
+      const colorResult = validateAndNormalizeColor(color);
+      if (!colorResult.valid) {
+        return res.status(400).json({ success: false, message: colorResult.message });
+      }
+      group.color = colorResult.value;
     }
 
     await group.save();

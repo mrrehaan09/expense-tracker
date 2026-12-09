@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   getExpenses,
+  getMonthlyAnalytics,
   exploreExpenses,
   exportExpenses,
   createExpense,
@@ -15,6 +16,7 @@ const router = express.Router();
 router.use(protect);
 
 router.get('/', getExpenses);
+router.get('/monthly', getMonthlyAnalytics);
 router.get('/explore', exploreExpenses);
 router.get('/export', exportExpenses);
 router.post('/', createExpense);

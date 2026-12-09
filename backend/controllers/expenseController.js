@@ -7,6 +7,10 @@ import {
   MAX_EXPORT_LIMIT,
   normalizeTags,
 } from '../utils/expenseExplorer.js';
+import {
+  buildMonthlyAnalyticsResponse,
+  validateMonthlyQueryParams,
+} from '../utils/monthlyAnalytics.js';
 
 // ─── @route  GET /api/expenses ───────────────────────────────────────────────
 export const getExpenses = async (req, res) => {
@@ -270,6 +274,53 @@ export const deleteExpense = async (req, res) => {
   } catch (err) {
     console.error('[deleteExpense error]:', err.message);
     res.status(500).json({ success: false, message: 'Failed to delete transaction' });
+  }
+};
+
+// ─── @route  GET /api/expenses/monthly ───────────────────────────────────────
+// @desc   Timezone-aware historical monthly income, expense, savings & MoM aggregation
+export const getMonthlyAnalytics = async (req, res) => {
+  try {
+    const validated = validateMonthlyQueryParams(req.query);
+    if (!validated.valid) {
+      return res.status(400).json({ success: false, message: validated.error });
+    }
+
+    const { tzOffset, yearFilter } = validated;
+    const tzOffsetMs = tzOffset * 60 * 1000;
+    const userObjectId = new mongoose.Types.ObjectId(req.user.id);
+
+    const aggRows = await Expense.aggregate([
+      { $match: { user: userObjectId } },
+      {
+        $project: {
+          type: 1,
+          amount: 1,
+          localDate: { $subtract: ['$date', tzOffsetMs] },
+        },
+      },
+      {
+        $group: {
+          _id: {
+            year: { $year: '$localDate' },
+            month: { $month: '$localDate' },
+            type: '$type',
+          },
+          total: { $sum: '$amount' },
+          count: { $sum: 1 },
+        },
+      },
+    ]);
+
+    const result = buildMonthlyAnalyticsResponse(aggRows, { yearFilter, tzOffset });
+
+    res.status(200).json({
+      success: true,
+      ...result,
+    });
+  } catch (err) {
+    console.error('[getMonthlyAnalytics error]:', err.message);
+    res.status(500).json({ success: false, message: 'Failed to load monthly analytics' });
   }
 };
 

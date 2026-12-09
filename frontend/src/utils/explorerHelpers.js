@@ -1,3 +1,5 @@
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from './formatters.js';
+
 export const SUGGESTED_TAGS = [
   'Office',
   'Vacation',
@@ -248,8 +250,182 @@ export const DEFAULT_EXPLORER_FILTERS = {
   maxAmount: '',
 };
 
+export function getCategoryOptionsForType(type = 'all', transactions = []) {
+  const list = Array.isArray(transactions) ? transactions : [];
+  const legacyCategories = list
+    .filter((tx) => (type === 'all' ? true : tx?.type === type))
+    .map((tx) => tx?.category)
+    .filter(Boolean);
+
+  if (type === 'expense') {
+    return Array.from(new Set([...EXPENSE_CATEGORIES, ...legacyCategories]));
+  }
+  if (type === 'income') {
+    return Array.from(new Set([...INCOME_CATEGORIES, ...legacyCategories]));
+  }
+  return Array.from(new Set([...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES, ...legacyCategories]));
+}
+
+export function resolveCategoryForTypeChange(currentCategory, nextType, transactions = []) {
+  if (!currentCategory || currentCategory === 'all' || nextType === 'all') {
+    return currentCategory || 'all';
+  }
+  const validCategories = getCategoryOptionsForType(nextType, transactions);
+  return validCategories.includes(currentCategory) ? currentCategory : 'all';
+}
+
+export function getTransactionsLoadingState({
+  contextLoading = false,
+  explorerLoading = false,
+  rowCount = 0,
+} = {}) {
+  const isLoading = Boolean(contextLoading || explorerLoading);
+  const hasRows = Number(rowCount) > 0;
+  return {
+    isLoading,
+    isInitialLoading: isLoading && !hasRows,
+    isRefreshingResults: isLoading && hasRows,
+  };
+}
+
+export function getClampedPage(currentPage, totalPages) {
+  const safePage = Math.max(1, Number.isFinite(Number(currentPage)) ? Math.floor(Number(currentPage)) : 1);
+  const safeTotalPages = Math.max(1, Number.isFinite(Number(totalPages)) ? Math.floor(Number(totalPages)) : 1);
+  return Math.min(safePage, safeTotalPages);
+}
+
+export function applyTopBarSearchState({ appliedFilters, draftFilters, currentPage }, rawSearch) {
+  const trimmed = String(rawSearch || '').trim();
+  const prevAppliedSearch = appliedFilters?.search ?? '';
+  if (prevAppliedSearch === trimmed) {
+    return { changed: false, appliedFilters, draftFilters, currentPage };
+  }
+  const shouldSyncDraft = (draftFilters?.search ?? '') === prevAppliedSearch;
+  return {
+    changed: true,
+    appliedFilters: { ...appliedFilters, search: trimmed },
+    draftFilters: shouldSyncDraft ? { ...draftFilters, search: trimmed } : draftFilters,
+    currentPage: 1,
+  };
+}
+
+export function clearSearchFilterState({ appliedFilters, draftFilters }) {
+  return {
+    searchInput: '',
+    appliedFilters: { ...appliedFilters, search: '' },
+    draftFilters: { ...draftFilters, search: '' },
+    currentPage: 1,
+  };
+}
+
+export function getExplorerDateRangeLabel(filters = {}) {
+  const { datePreset = 'all', startDate = '', endDate = '' } = filters || {};
+  if (datePreset === 'custom') {
+    if (startDate && endDate) return `${startDate} to ${endDate}`;
+    if (startDate) return `From ${startDate}`;
+    if (endDate) return `Up to ${endDate}`;
+    return 'All Time';
+  }
+  const presetObj = DATE_PRESETS.find((p) => p.key === datePreset);
+  if (presetObj && datePreset !== 'all' && (startDate || endDate)) {
+    return `${presetObj.label} (${startDate} to ${endDate})`;
+  }
+  return 'All Time';
+}
+
 export function createEmptyExplorerFilters() {
   return { ...DEFAULT_EXPLORER_FILTERS, tags: [] };
+}
+
+export function isValidCalendarDateStr(value) {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
+  const [y, m, d] = trimmed.split('-').map(Number);
+  const check = new Date(Date.UTC(y, m - 1, d));
+  return (
+    check.getUTCFullYear() === y &&
+    check.getUTCMonth() === m - 1 &&
+    check.getUTCDate() === d
+  );
+}
+
+export function buildTransactionsUrl({ startDate = '', endDate = '', type = 'all' } = {}) {
+  const params = new URLSearchParams();
+  if (type === 'income' || type === 'expense') {
+    params.set('type', type);
+  }
+  if (isValidCalendarDateStr(startDate) && isValidCalendarDateStr(endDate)) {
+    const cleanStart = startDate.trim();
+    const cleanEnd = endDate.trim();
+    if (cleanEnd >= cleanStart) {
+      params.set('startDate', cleanStart);
+      params.set('endDate', cleanEnd);
+    }
+  }
+  const qs = params.toString();
+  return qs ? `/transactions?${qs}` : '/transactions';
+}
+
+export function buildMonthTransactionsUrl(period, { type = 'all' } = {}) {
+  if (!period || typeof period !== 'object') return '/transactions';
+  let { startDate, endDate } = period;
+
+  if ((!startDate || !endDate) && Number.isInteger(Number(period.year)) && Number.isInteger(Number(period.month))) {
+    const y = Number(period.year);
+    const m = Number(period.month);
+    if (y >= 1970 && y <= 2100 && m >= 1 && m <= 12) {
+      const paddedM = String(m).padStart(2, '0');
+      const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      startDate = `${y}-${paddedM}-01`;
+      endDate = `${y}-${paddedM}-${String(lastDay).padStart(2, '0')}`;
+    }
+  }
+
+  if (!isValidCalendarDateStr(startDate) || !isValidCalendarDateStr(endDate)) {
+    return '/transactions';
+  }
+  const cleanStart = startDate.trim();
+  const cleanEnd = endDate.trim();
+  if (cleanEnd < cleanStart) {
+    return '/transactions';
+  }
+
+  return buildTransactionsUrl({ startDate: cleanStart, endDate: cleanEnd, type });
+}
+
+export function parseExplorerFiltersFromSearchParams(searchParams) {
+  const params =
+    searchParams instanceof URLSearchParams
+      ? searchParams
+      : new URLSearchParams(typeof searchParams === 'string' ? searchParams : '');
+
+  const rawStart = params.get('startDate') || '';
+  const rawEnd = params.get('endDate') || '';
+  const startDate = rawStart.trim();
+  const endDate = rawEnd.trim();
+
+  const rawType = (params.get('type') || '').trim().toLowerCase();
+  const type = rawType === 'income' || rawType === 'expense' ? rawType : 'all';
+
+  const hasValidDateRange =
+    isValidCalendarDateStr(startDate) &&
+    isValidCalendarDateStr(endDate) &&
+    endDate >= startDate;
+
+  return {
+    hasDateRange: hasValidDateRange,
+    startDate: hasValidDateRange ? startDate : '',
+    endDate: hasValidDateRange ? endDate : '',
+    type,
+    filters: {
+      ...createEmptyExplorerFilters(),
+      datePreset: hasValidDateRange ? 'custom' : 'all',
+      startDate: hasValidDateRange ? startDate : '',
+      endDate: hasValidDateRange ? endDate : '',
+      type,
+    },
+  };
 }
 
 export function validateExplorerFilters(filters = {}) {

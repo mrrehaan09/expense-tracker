@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useExpenses } from '../context/ExpenseContext';
 import api from '../api/axiosInstance';
 import { TableRowSkeleton } from '../components/LoadingSkeleton';
@@ -34,9 +35,8 @@ import {
 } from 'lucide-react';
 import {
   formatINR,
-  EXPENSE_CATEGORIES,
+  formatTransactionDate,
   PAYMENT_METHODS,
-  INCOME_CATEGORIES,
   getPaymentBadge,
 } from '../utils/formatters';
 import {
@@ -47,6 +47,14 @@ import {
   countActiveExplorerFilters,
   areExplorerFiltersEqual,
   getExplorerPresetRange,
+  getExplorerDateRangeLabel,
+  getCategoryOptionsForType,
+  resolveCategoryForTypeChange,
+  getTransactionsLoadingState,
+  getClampedPage,
+  applyTopBarSearchState,
+  clearSearchFilterState,
+  parseExplorerFiltersFromSearchParams,
   downloadTransactionsCsv,
 } from '../utils/explorerHelpers';
 import { exportTransactionsPDF } from '../utils/pdfExport';
@@ -93,9 +101,17 @@ export default function TransactionsPage() {
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingCsv, setIsExportingCsv] = useState(false);
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialHydrated = useMemo(
+    () => parseExplorerFiltersFromSearchParams(searchParams),
+    // Initial mount hydration only; subsequent URL changes are handled in handlers/effect
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
   // Separate Applied vs Draft Filter State (closing without Apply preserves draft without applying)
-  const [appliedFilters, setAppliedFilters] = useState(createEmptyExplorerFilters);
-  const [draftFilters, setDraftFilters] = useState(createEmptyExplorerFilters);
+  const [appliedFilters, setAppliedFilters] = useState(() => initialHydrated.filters);
+  const [draftFilters, setDraftFilters] = useState(() => initialHydrated.filters);
   const [tagFilterInput, setTagFilterInput] = useState('');
 
   // Top-bar Search & Sort (debounced 250ms -> updates appliedFilters.search)
@@ -107,6 +123,7 @@ export default function TransactionsPage() {
 
   const abortControllerRef = useRef(null);
   const filterButtonRef = useRef(null);
+  const prevSearchStringRef = useRef(searchParams.toString());
   const [desktopPopoverPos, setDesktopPopoverPos] = useState({
     top: 140,
     right: 24,
@@ -142,16 +159,19 @@ export default function TransactionsPage() {
     });
   }, [computeDesktopPopoverPos]);
 
-  // Sync top-bar search input (debounced 250ms) into applied & draft filters
+  const filterStateRef = useRef({ appliedFilters, draftFilters, currentPage });
   useEffect(() => {
-    const trimmed = searchInput.trim();
+    filterStateRef.current = { appliedFilters, draftFilters, currentPage };
+  }, [appliedFilters, draftFilters, currentPage]);
+
+  // Sync top-bar search input (debounced 250ms) without clobbering unsaved draftFilters.search
+  useEffect(() => {
     const timer = setTimeout(() => {
-      setAppliedFilters((prev) =>
-        prev.search === trimmed ? prev : { ...prev, search: trimmed }
-      );
-      setDraftFilters((prev) =>
-        prev.search === searchInput ? prev : { ...prev, search: searchInput }
-      );
+      const next = applyTopBarSearchState(filterStateRef.current, searchInput);
+      if (!next.changed) return;
+      setAppliedFilters(next.appliedFilters);
+      setDraftFilters(next.draftFilters);
+      setCurrentPage(next.currentPage);
     }, 250);
     return () => clearTimeout(timer);
   }, [searchInput]);
@@ -167,22 +187,10 @@ export default function TransactionsPage() {
   );
 
   // Dynamic category list inside Filter Popup based on draft type + legacy categories
-  const draftCategoryOptions = useMemo(() => {
-    const legacyCategories = contextTransactions
-      .filter((tx) => (draftFilters.type === 'all' ? true : tx.type === draftFilters.type))
-      .map((tx) => tx.category)
-      .filter(Boolean);
-
-    if (draftFilters.type === 'expense') {
-      return Array.from(new Set([...EXPENSE_CATEGORIES, ...legacyCategories]));
-    }
-    if (draftFilters.type === 'income') {
-      return Array.from(new Set([...INCOME_CATEGORIES, ...legacyCategories]));
-    }
-    return Array.from(
-      new Set([...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES, ...legacyCategories])
-    );
-  }, [draftFilters.type, contextTransactions]);
+  const draftCategoryOptions = useMemo(
+    () => getCategoryOptionsForType(draftFilters.type, contextTransactions),
+    [draftFilters.type, contextTransactions]
+  );
 
   // Close popup via Escape or outside click (preserves draft without applying)
   const dismissFilterPopup = useCallback((restoreFocus = false) => {
@@ -224,16 +232,11 @@ export default function TransactionsPage() {
 
   // Draft Filter Updaters
   const handleDraftTypeChange = (nextType) => {
-    setDraftFilters((prev) => {
-      let nextCategory = prev.category;
-      if (nextType !== 'all' && prev.category !== 'all') {
-        const validList = nextType === 'expense' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
-        if (!validList.includes(prev.category)) {
-          nextCategory = 'all';
-        }
-      }
-      return { ...prev, type: nextType, category: nextCategory };
-    });
+    setDraftFilters((prev) => ({
+      ...prev,
+      type: nextType,
+      category: resolveCategoryForTypeChange(prev.category, nextType, contextTransactions),
+    }));
   };
 
   const handleDraftDatePreset = (presetKey) => {
@@ -290,6 +293,44 @@ export default function TransactionsPage() {
     setTagFilterInput('');
   };
 
+  const syncFiltersToSearchParams = useCallback(
+    ({ startDate = '', endDate = '', type = 'all' } = {}) => {
+      const next = new URLSearchParams(searchParams);
+      if (startDate && endDate) {
+        next.set('startDate', startDate);
+        next.set('endDate', endDate);
+      } else {
+        next.delete('startDate');
+        next.delete('endDate');
+      }
+      if (type === 'income' || type === 'expense') {
+        next.set('type', type);
+      } else {
+        next.delete('type');
+      }
+      const nextStr = next.toString();
+      if (nextStr !== searchParams.toString()) {
+        prevSearchStringRef.current = nextStr;
+        setSearchParams(next, { replace: true });
+      }
+    },
+    [searchParams, setSearchParams]
+  );
+
+  // Sync filters when URL query parameters change externally (e.g. Sidebar link or Browser Back/Forward)
+  useEffect(() => {
+    const currentSearchStr = searchParams.toString();
+    if (currentSearchStr === prevSearchStringRef.current) return;
+    prevSearchStringRef.current = currentSearchStr;
+
+    const hydrated = parseExplorerFiltersFromSearchParams(searchParams);
+    setSearchInput('');
+    setTagFilterInput('');
+    setAppliedFilters(hydrated.filters);
+    setDraftFilters(hydrated.filters);
+    setCurrentPage(1);
+  }, [searchParams]);
+
   // Apply draft filters -> applied filters
   const handleApplyFilters = (e) => {
     if (e) e.preventDefault();
@@ -302,6 +343,11 @@ export default function TransactionsPage() {
     setSearchInput(normalized.search);
     setAppliedFilters(normalized);
     setCurrentPage(1);
+    syncFiltersToSearchParams({
+      startDate: normalized.startDate,
+      endDate: normalized.endDate,
+      type: normalized.type,
+    });
     dismissFilterPopup(true);
   };
 
@@ -314,6 +360,7 @@ export default function TransactionsPage() {
     setAppliedFilters(empty);
     setSortBy('newest');
     setCurrentPage(1);
+    syncFiltersToSearchParams({ startDate: '', endDate: '', type: 'all' });
   };
 
   // Direct quick-toggle of a tag from table row
@@ -327,12 +374,34 @@ export default function TransactionsPage() {
 
     setAppliedFilters((prev) => ({ ...prev, tags: toggle(prev.tags) }));
     setDraftFilters((prev) => ({ ...prev, tags: toggle(prev.tags) }));
+    setCurrentPage(1);
+  };
+
+  // Immediately clear search chip + draft search + input and reset to page 1
+  const handleClearSearchChip = () => {
+    const next = clearSearchFilterState({ appliedFilters, draftFilters });
+    setSearchInput(next.searchInput);
+    setAppliedFilters(next.appliedFilters);
+    setDraftFilters(next.draftFilters);
+    setCurrentPage(next.currentPage);
   };
 
   // Update a single filter key directly from an Active Filter Chip's "X"
   const removeAppliedFilterField = (updater) => {
-    setAppliedFilters(updater);
+    const nextApplied = typeof updater === 'function' ? updater(appliedFilters) : updater;
+    setAppliedFilters(nextApplied);
     setDraftFilters(updater);
+    setCurrentPage(1);
+    syncFiltersToSearchParams({
+      startDate: nextApplied.startDate,
+      endDate: nextApplied.endDate,
+      type: nextApplied.type,
+    });
+  };
+
+  const handleSortChange = (nextSort) => {
+    setSortBy(nextSort);
+    setCurrentPage(1);
   };
 
   // Build shared query params from APPLIED filters for /explore & /export
@@ -363,11 +432,6 @@ export default function TransactionsPage() {
     [sortBy, appliedFilters, currentPage]
   );
 
-  // Reset to page 1 when applied filters or sort change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [appliedFilters, sortBy]);
-
   // Fetch filtered results + summary from backend
   const fetchExplorer = useCallback(async () => {
     if (!user || appliedValidationError) {
@@ -383,6 +447,7 @@ export default function TransactionsPage() {
 
     setExplorerLoading(true);
     setExplorerError('');
+    let isCorrectingPage = false;
 
     try {
       const res = await api.get('/expenses/explore', {
@@ -391,6 +456,19 @@ export default function TransactionsPage() {
       });
 
       if (res.data && res.data.success) {
+        const nextPagination = res.data.pagination || {
+          page: 1,
+          limit: PAGE_SIZE,
+          total: 0,
+          totalPages: 1,
+        };
+        const validPage = getClampedPage(currentPage, nextPagination.totalPages);
+        if (validPage !== currentPage) {
+          isCorrectingPage = true;
+          setCurrentPage(validPage);
+          return;
+        }
+
         setExplorerRows(res.data.transactions || []);
         setExplorerSummary(
           res.data.summary || {
@@ -400,14 +478,7 @@ export default function TransactionsPage() {
             transactionCount: 0,
           }
         );
-        setPagination(
-          res.data.pagination || {
-            page: 1,
-            limit: PAGE_SIZE,
-            total: 0,
-            totalPages: 1,
-          }
-        );
+        setPagination(nextPagination);
         setAvailableTags(res.data.availableTags || []);
       }
     } catch (err) {
@@ -418,11 +489,11 @@ export default function TransactionsPage() {
         err.response?.data?.message || 'Unable to load filtered transactions.'
       );
     } finally {
-      if (abortControllerRef.current === controller) {
+      if (!isCorrectingPage && abortControllerRef.current === controller) {
         setExplorerLoading(false);
       }
     }
-  }, [user, appliedValidationError, buildFilterParams]);
+  }, [user, appliedValidationError, buildFilterParams, currentPage]);
 
   // Re-fetch when applied filters, page, or global transactions mutate
   useEffect(() => {
@@ -463,20 +534,10 @@ export default function TransactionsPage() {
     [draftFilters, appliedFilters]
   );
 
-  const currentDateRangeLabel = useMemo(() => {
-    const { datePreset, startDate, endDate } = appliedFilters;
-    const presetObj = DATE_PRESETS.find((p) => p.key === datePreset);
-    if (datePreset === 'custom') {
-      if (startDate && endDate) return `${startDate} to ${endDate}`;
-      if (startDate) return `From ${startDate}`;
-      if (endDate) return `Up to ${endDate}`;
-      return 'Custom Range';
-    }
-    if (presetObj && datePreset !== 'all' && (startDate || endDate)) {
-      return `${presetObj.label} (${startDate} to ${endDate})`;
-    }
-    return 'All Time';
-  }, [appliedFilters]);
+  const currentDateRangeLabel = useMemo(
+    () => getExplorerDateRangeLabel(appliedFilters),
+    [appliedFilters]
+  );
 
   const filterDetailsText = useMemo(() => {
     const parts = [];
@@ -900,7 +961,11 @@ export default function TransactionsPage() {
     </div>
   );
 
-  const isLoading = contextLoading || explorerLoading;
+  const { isInitialLoading, isRefreshingResults } = getTransactionsLoadingState({
+    contextLoading,
+    explorerLoading,
+    rowCount: explorerRows.length,
+  });
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -972,9 +1037,21 @@ export default function TransactionsPage() {
         {/* Top Row: Title + Compact Action Toolbar */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-base sm:text-lg font-bold text-[#263238] truncate">
-              Transactions
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base sm:text-lg font-bold text-[#263238] truncate">
+                Transactions
+              </h2>
+              {isRefreshingResults && (
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/45 shrink-0"
+                >
+                  <RotateCw className="w-3 h-3 animate-spin text-[#E87935]" aria-hidden="true" />
+                  <span>Updating...</span>
+                </span>
+              )}
+            </div>
             <p className="text-xs text-[#7B8490] truncate">
               Search, filter, analyze, and export your ledger · {currentDateRangeLabel}
             </p>
@@ -1026,16 +1103,16 @@ export default function TransactionsPage() {
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Search title, notes, or #tags..."
               aria-label="Search transactions"
-              className="w-full pl-10 pr-9 py-2 text-xs glass-input rounded-xl text-[#1F2933] placeholder-[#7B8490] font-medium"
+              className="w-full pl-10 pr-11 py-2 text-xs glass-input rounded-xl text-[#1F2933] placeholder-[#7B8490] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935]"
             />
             {searchInput && (
               <button
                 type="button"
                 onClick={() => setSearchInput('')}
                 aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#7B8490] hover:text-[#1F2933] hover:bg-white/60 cursor-pointer"
+                className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-[#5C6672] hover:text-[#1F2933] hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -1049,7 +1126,7 @@ export default function TransactionsPage() {
               />
               <select
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
+                onChange={(e) => handleSortChange(e.target.value)}
                 aria-label="Sort transactions"
                 className="w-full sm:w-auto appearance-none pl-8 pr-8 py-2 text-xs glass-input rounded-xl text-[#1F2933] font-semibold cursor-pointer"
               >
@@ -1096,21 +1173,21 @@ export default function TransactionsPage() {
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-bold text-[#5C6672] mr-0.5">Active:</span>
             {appliedFilters.search && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/40">
-                &quot;{appliedFilters.search}&quot;
+              <span className="inline-flex items-center gap-0.5 pl-2 pr-1 py-0.5 rounded-lg text-[11px] font-semibold bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/40 max-w-full">
+                <span className="break-words [overflow-wrap:anywhere]">&quot;{appliedFilters.search}&quot;</span>
                 <button
                   type="button"
-                  onClick={() => setSearchInput('')}
+                  onClick={handleClearSearchChip}
                   aria-label="Remove search filter"
-                  className="cursor-pointer"
+                  className="min-w-[32px] min-h-[32px] -my-1 inline-flex items-center justify-center rounded-md hover:bg-black/5 active:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer shrink-0"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3 h-3" aria-hidden="true" />
                 </button>
               </span>
             )}
             {(appliedFilters.startDate || appliedFilters.endDate) && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90">
-                {currentDateRangeLabel}
+              <span className="inline-flex items-center gap-0.5 pl-2 pr-1 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90 max-w-full">
+                <span className="break-words [overflow-wrap:anywhere]">{currentDateRangeLabel}</span>
                 <button
                   type="button"
                   onClick={() =>
@@ -1122,94 +1199,98 @@ export default function TransactionsPage() {
                     }))
                   }
                   aria-label="Remove date filter"
-                  className="cursor-pointer"
+                  className="min-w-[32px] min-h-[32px] -my-1 inline-flex items-center justify-center rounded-md hover:bg-black/5 active:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer shrink-0"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3 h-3" aria-hidden="true" />
                 </button>
               </span>
             )}
             {appliedFilters.type !== 'all' && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90 capitalize">
-                {appliedFilters.type}
+              <span className="inline-flex items-center gap-0.5 pl-2 pr-1 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90 capitalize max-w-full">
+                <span>{appliedFilters.type}</span>
                 <button
                   type="button"
                   onClick={() =>
                     removeAppliedFilterField((prev) => ({ ...prev, type: 'all' }))
                   }
                   aria-label="Remove type filter"
-                  className="cursor-pointer"
+                  className="min-w-[32px] min-h-[32px] -my-1 inline-flex items-center justify-center rounded-md hover:bg-black/5 active:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer shrink-0"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3 h-3" aria-hidden="true" />
                 </button>
               </span>
             )}
             {appliedFilters.category !== 'all' && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90">
-                {appliedFilters.category}
+              <span className="inline-flex items-center gap-0.5 pl-2 pr-1 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90 max-w-full">
+                <span className="break-words [overflow-wrap:anywhere]">{appliedFilters.category}</span>
                 <button
                   type="button"
                   onClick={() =>
                     removeAppliedFilterField((prev) => ({ ...prev, category: 'all' }))
                   }
                   aria-label="Remove category filter"
-                  className="cursor-pointer"
+                  className="min-w-[32px] min-h-[32px] -my-1 inline-flex items-center justify-center rounded-md hover:bg-black/5 active:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer shrink-0"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3 h-3" aria-hidden="true" />
                 </button>
               </span>
             )}
             {appliedFilters.group !== 'all' && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90">
-                {appliedFilters.group === 'personal'
-                  ? 'Personal'
-                  : groups.find((g) => g._id === appliedFilters.group)?.title || 'Group'}
+              <span className="inline-flex items-center gap-0.5 pl-2 pr-1 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90 max-w-full">
+                <span className="break-words [overflow-wrap:anywhere]">
+                  {appliedFilters.group === 'personal'
+                    ? 'Personal'
+                    : groups.find((g) => g._id === appliedFilters.group)?.title || 'Group'}
+                </span>
                 <button
                   type="button"
                   onClick={() =>
                     removeAppliedFilterField((prev) => ({ ...prev, group: 'all' }))
                   }
                   aria-label="Remove group filter"
-                  className="cursor-pointer"
+                  className="min-w-[32px] min-h-[32px] -my-1 inline-flex items-center justify-center rounded-md hover:bg-black/5 active:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer shrink-0"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3 h-3" aria-hidden="true" />
                 </button>
               </span>
             )}
             {appliedFilters.paymentMethod !== 'all' && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90">
-                {appliedFilters.paymentMethod}
+              <span className="inline-flex items-center gap-0.5 pl-2 pr-1 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90 max-w-full">
+                <span className="break-words [overflow-wrap:anywhere]">{appliedFilters.paymentMethod}</span>
                 <button
                   type="button"
                   onClick={() =>
                     removeAppliedFilterField((prev) => ({ ...prev, paymentMethod: 'all' }))
                   }
                   aria-label="Remove payment filter"
-                  className="cursor-pointer"
+                  className="min-w-[32px] min-h-[32px] -my-1 inline-flex items-center justify-center rounded-md hover:bg-black/5 active:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer shrink-0"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3 h-3" aria-hidden="true" />
                 </button>
               </span>
             )}
             {appliedFilters.tags.map((t) => (
               <span
                 key={t}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/40"
+                className="inline-flex items-center gap-0.5 pl-2 pr-1 py-0.5 rounded-lg text-[11px] font-semibold bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/40 max-w-full"
               >
-                #{t}
+                <span className="break-words [overflow-wrap:anywhere]">#{t}</span>
                 <button
                   type="button"
                   onClick={() => handleTableTagClick(t)}
                   aria-label={`Remove tag ${t}`}
-                  className="cursor-pointer"
+                  className="min-w-[32px] min-h-[32px] -my-1 inline-flex items-center justify-center rounded-md hover:bg-black/5 active:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer shrink-0"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3 h-3" aria-hidden="true" />
                 </button>
               </span>
             ))}
             {(appliedFilters.minAmount !== '' || appliedFilters.maxAmount !== '') && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90">
-                {appliedFilters.minAmount !== '' ? `₹${appliedFilters.minAmount}` : '₹0'}–
-                {appliedFilters.maxAmount !== '' ? `₹${appliedFilters.maxAmount}` : 'Any'}
+              <span className="inline-flex items-center gap-0.5 pl-2 pr-1 py-0.5 rounded-lg text-[11px] font-semibold bg-white/75 text-[#263238] border border-white/90 max-w-full">
+                <span>
+                  {appliedFilters.minAmount !== '' ? `₹${appliedFilters.minAmount}` : '₹0'}–
+                  {appliedFilters.maxAmount !== '' ? `₹${appliedFilters.maxAmount}` : 'Any'}
+                </span>
                 <button
                   type="button"
                   onClick={() =>
@@ -1220,16 +1301,16 @@ export default function TransactionsPage() {
                     }))
                   }
                   aria-label="Remove amount filter"
-                  className="cursor-pointer"
+                  className="min-w-[32px] min-h-[32px] -my-1 inline-flex items-center justify-center rounded-md hover:bg-black/5 active:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer shrink-0"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3 h-3" aria-hidden="true" />
                 </button>
               </span>
             )}
             <button
               type="button"
               onClick={handleResetAllFilters}
-              className="text-[11px] font-bold text-[#D94E5A] hover:underline px-1.5 py-0.5 cursor-pointer"
+              className="min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold text-[#D94E5A] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94E5A] cursor-pointer"
             >
               Reset All
             </button>
@@ -1238,10 +1319,15 @@ export default function TransactionsPage() {
 
         {/* API Error Banner */}
         {(explorerError || contextError) && (
-          <div className="p-3 bg-[#D94E5A]/15 border border-[#D94E5A]/30 text-[#B42333] text-xs font-semibold rounded-xl flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{explorerError || contextError}</span>
+          <div
+            role="alert"
+            className="p-3 bg-[#D94E5A]/15 border border-[#D94E5A]/30 text-[#B42333] text-xs font-semibold rounded-xl flex items-center justify-between gap-2.5"
+          >
+            <div className="flex items-start sm:items-center gap-2 min-w-0 flex-1">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                {explorerError || contextError}
+              </span>
             </div>
             <button
               type="button"
@@ -1249,16 +1335,17 @@ export default function TransactionsPage() {
                 fetchExpenses(true);
                 fetchExplorer();
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white/75 rounded-lg text-[11px] font-bold cursor-pointer"
+              aria-label="Retry loading transactions"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] bg-white/80 hover:bg-white rounded-lg text-[11px] font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B42333]"
             >
-              <RotateCw className="w-3 h-3" />
+              <RotateCw className="w-3 h-3" aria-hidden="true" />
               <span>Retry</span>
             </button>
           </div>
         )}
 
         {/* ── Results Table / Mobile Cards ───────────────────────────── */}
-        {isLoading && explorerRows.length === 0 ? (
+        {isInitialLoading ? (
           <div className="space-y-3 py-2">
             <TableRowSkeleton />
             <TableRowSkeleton />
@@ -1295,17 +1382,16 @@ export default function TransactionsPage() {
             </div>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div
+            className={`space-y-4 transition-opacity duration-150 ${
+              isRefreshingResults ? 'opacity-65' : ''
+            }`}
+          >
             {/* Mobile Card View */}
             <div className="md:hidden space-y-2.5">
               {explorerRows.map((tx) => {
                 const isIncome = tx.type === 'income';
-                const txDate = new Date(tx.date || tx.createdAt);
-                const formattedDate = txDate.toLocaleDateString('en-IN', {
-                  day: 'numeric',
-                  month: 'short',
-                  year: 'numeric',
-                });
+                const formattedDate = formatTransactionDate(tx.date, tx.createdAt);
                 const currentGroupId =
                   tx.group?._id || (typeof tx.group === 'string' ? tx.group : '');
 
@@ -1330,7 +1416,7 @@ export default function TransactionsPage() {
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="font-bold text-[#263238] text-xs leading-snug break-words">
+                          <p className="font-bold text-[#263238] text-xs leading-snug break-words [overflow-wrap:anywhere]">
                             {tx.title}
                           </p>
                           <p className="text-[11px] text-[#7B8490] mt-0.5">{formattedDate}</p>
@@ -1347,37 +1433,37 @@ export default function TransactionsPage() {
                     </div>
 
                     {tx.note && (
-                      <p className="text-[11px] text-[#5C6672] bg-white/45 px-2.5 py-1 rounded-lg">
+                      <p className="text-[11px] text-[#5C6672] bg-white/45 px-2.5 py-1 rounded-lg break-words [overflow-wrap:anywhere]">
                         {tx.note}
                       </p>
                     )}
 
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/75 text-[#263238] border border-white/90 font-medium">
-                        <Tag className="w-2.5 h-2.5 text-[#E87935]" />
-                        {tx.category || 'General'}
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/75 text-[#263238] border border-white/90 font-medium max-w-full break-words [overflow-wrap:anywhere]">
+                        <Tag className="w-2.5 h-2.5 text-[#E87935] shrink-0" />
+                        <span>{tx.category || 'General'}</span>
                       </span>
 
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-semibold ${getPaymentBadge(
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-semibold max-w-full break-words [overflow-wrap:anywhere] ${getPaymentBadge(
                           tx.paymentMethod
                         )}`}
                       >
-                        <CreditCard className="w-2.5 h-2.5" />
-                        {tx.paymentMethod || 'Other'}
+                        <CreditCard className="w-2.5 h-2.5 shrink-0" />
+                        <span>{tx.paymentMethod || 'Other'}</span>
                       </span>
 
                       {tx.group ? (
                         <span
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold border"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold border max-w-full break-words [overflow-wrap:anywhere]"
                           style={{
                             backgroundColor: tx.group.color ? `${tx.group.color}15` : '#FFF4EA',
                             color: tx.group.color || '#C85D1A',
                             borderColor: tx.group.color ? `${tx.group.color}35` : '#F2A65A55',
                           }}
                         >
-                          <Users className="w-2.5 h-2.5" />
-                          {tx.group.title}
+                          <Users className="w-2.5 h-2.5 shrink-0" />
+                          <span>{tx.group.title}</span>
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/55 text-[#5C6672] border border-white/80 font-medium">
@@ -1386,14 +1472,31 @@ export default function TransactionsPage() {
                       )}
 
                       {Array.isArray(tx.tags) &&
-                        tx.tags.map((t) => (
-                          <span
-                            key={t}
-                            className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/40 font-semibold"
-                          >
-                            #{t}
-                          </span>
-                        ))}
+                        tx.tags.map((t) => {
+                          const isTagActive = appliedFilters.tags.some(
+                            (activeTag) =>
+                              activeTag.toLowerCase() === String(t || '').toLowerCase()
+                          );
+                          return (
+                            <button
+                              key={t}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleTableTagClick(t);
+                              }}
+                              aria-pressed={isTagActive}
+                              aria-label={`${isTagActive ? 'Remove' : 'Filter by'} tag ${t}`}
+                              className={`inline-flex items-center px-2 py-1 min-h-[28px] rounded-md border font-semibold max-w-full break-words [overflow-wrap:anywhere] transition cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] focus-visible:ring-offset-1 ${
+                                isTagActive
+                                  ? 'bg-[#E87935] text-white border-[#E87935] shadow-2xs'
+                                  : 'bg-[#FFF4EA] text-[#C85D1A] border-[#F2A65A]/40 hover:bg-[#FFEAD5]'
+                              }`}
+                            >
+                              #{t}
+                            </button>
+                          );
+                        })}
                     </div>
 
                     <div className="pt-2 border-t border-white/60 flex items-center justify-between gap-2">
@@ -1402,7 +1505,7 @@ export default function TransactionsPage() {
                         onChange={(e) => handleGroupReassign(tx._id, e.target.value)}
                         disabled={reassigningId === tx._id}
                         aria-label={`Assign group for ${tx.title}`}
-                        className="text-[11px] glass-input rounded-lg px-2 py-1 text-[#263238] max-w-[135px] truncate cursor-pointer"
+                        className="text-xs glass-input rounded-lg px-2.5 py-2 min-h-[40px] text-[#263238] min-w-0 flex-1 max-w-[160px] truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935]"
                       >
                         <option value="">Personal</option>
                         {groups.map((g) => (
@@ -1412,31 +1515,40 @@ export default function TransactionsPage() {
                         ))}
                       </select>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={() => setViewingTx(tx)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setViewingTx(tx);
+                          }}
                           aria-label={`View ${tx.title}`}
-                          className="p-1.5 glass-btn-secondary rounded-lg text-[#525E6B] hover:text-[#1F2933] cursor-pointer"
+                          className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center glass-btn-secondary rounded-xl text-[#525E6B] hover:text-[#1F2933] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer"
                         >
-                          <Eye className="w-3.5 h-3.5" />
+                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => openEditTransactionModal(tx)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditTransactionModal(tx);
+                          }}
                           aria-label={`Edit ${tx.title}`}
-                          className="p-1.5 rounded-lg text-[#C85D1A] bg-[#FFF4EA] border border-[#F2A65A]/40 cursor-pointer"
+                          className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-[#C85D1A] bg-[#FFF4EA] border border-[#F2A65A]/40 hover:bg-[#FFEAD5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer"
                         >
-                          <Pencil className="w-3.5 h-3.5" />
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDelete(tx._id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDelete(tx._id);
+                          }}
                           disabled={deletingId === tx._id}
                           aria-label={`Delete ${tx.title}`}
-                          className="p-1.5 rounded-lg text-[#D94E5A] bg-[#D94E5A]/10 border border-[#D94E5A]/25 cursor-pointer disabled:opacity-40"
+                          className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-[#D94E5A] bg-[#D94E5A]/10 border border-[#D94E5A]/25 hover:bg-[#D94E5A]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D94E5A] cursor-pointer disabled:opacity-40"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
@@ -1462,12 +1574,7 @@ export default function TransactionsPage() {
                 <tbody className="divide-y divide-[#263238]/[0.06] text-xs">
                   {explorerRows.map((tx) => {
                     const isIncome = tx.type === 'income';
-                    const txDate = new Date(tx.date || tx.createdAt);
-                    const formattedDate = txDate.toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                    });
+                    const formattedDate = formatTransactionDate(tx.date, tx.createdAt);
                     const currentGroupId =
                       tx.group?._id || (typeof tx.group === 'string' ? tx.group : '');
 
@@ -1627,7 +1734,7 @@ export default function TransactionsPage() {
                   <button
                     type="button"
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    disabled={currentPage <= 1}
+                    disabled={currentPage <= 1 || isRefreshingResults}
                     className="px-3 py-1.5 glass-btn-secondary rounded-xl font-semibold disabled:opacity-40 cursor-pointer inline-flex items-center gap-1"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
@@ -1641,7 +1748,7 @@ export default function TransactionsPage() {
                     onClick={() =>
                       setCurrentPage((p) => Math.min(pagination.totalPages, p + 1))
                     }
-                    disabled={currentPage >= pagination.totalPages}
+                    disabled={currentPage >= pagination.totalPages || isRefreshingResults}
                     className="px-3 py-1.5 glass-btn-secondary rounded-xl font-semibold disabled:opacity-40 cursor-pointer inline-flex items-center gap-1"
                   >
                     <span>Next</span>
@@ -1654,34 +1761,34 @@ export default function TransactionsPage() {
         )}
       </div>
 
-      {/* ── Desktop Portalized Anchored Liquid Glass Popover & Backdrop ── */}
+      {/* ── Responsive Filter Dialog (Desktop Popover / Mobile Bottom Sheet) ── */}
       {isFilterPopupOpen &&
         typeof document !== 'undefined' &&
         createPortal(
           <>
             <div
-              className="hidden md:block fixed inset-0 z-40 glass-modal-backdrop glass-filter-popover-backdrop transition-opacity"
+              className="fixed inset-0 z-40 glass-modal-backdrop glass-filter-popover-backdrop transition-opacity"
               onClick={() => dismissFilterPopup(false)}
               aria-hidden="true"
             />
             <div
               role="dialog"
               aria-modal="true"
-              aria-label="Explorer Filters"
+              aria-label="Filter transactions"
               style={{
-                top: `${desktopPopoverPos.top}px`,
-                right: `${desktopPopoverPos.right}px`,
-                maxHeight: `${desktopPopoverPos.maxHeight}px`,
+                '--popover-top': `${desktopPopoverPos.top}px`,
+                '--popover-right': `${desktopPopoverPos.right}px`,
+                '--popover-max-height': `${desktopPopoverPos.maxHeight}px`,
               }}
-              className="hidden md:flex flex-col fixed z-50 w-[min(90vw,680px)] glass-filter-popover rounded-3xl overflow-hidden animate-scale-in"
+              className="fixed inset-x-0 bottom-0 z-50 w-full max-w-full max-h-[86dvh] rounded-t-3xl flex flex-col overflow-hidden glass-filter-popover animate-fade-in-up md:inset-x-auto md:bottom-auto md:[top:var(--popover-top)] md:[right:var(--popover-right)] md:[max-height:var(--popover-max-height)] md:w-[min(90vw,680px)] md:rounded-3xl md:animate-scale-in"
             >
               <form onSubmit={handleApplyFilters} className="flex flex-col min-h-0 flex-1">
-                <div className="px-5 py-3.5 glass-modal-header flex items-center justify-between shrink-0">
-                  <div className="flex items-center gap-2">
-                    <SlidersHorizontal className="w-4 h-4 text-[#E87935]" />
-                    <h3 className="font-bold text-sm text-[#1F2933]">Filter Transactions</h3>
+                <div className="px-5 py-4 md:py-3.5 glass-modal-header flex items-center justify-between shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <SlidersHorizontal className="w-4 h-4 text-[#E87935] shrink-0" />
+                    <h3 className="font-bold text-sm text-[#1F2933] truncate">Filter Transactions</h3>
                     {hasUnappliedDraftChanges && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/45">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/45 shrink-0">
                         Draft not applied
                       </span>
                     )}
@@ -1689,21 +1796,23 @@ export default function TransactionsPage() {
                   <button
                     type="button"
                     onClick={() => dismissFilterPopup(true)}
-                    aria-label="Close filter popup"
-                    className="w-8 h-8 rounded-xl glass-btn-secondary flex items-center justify-center text-[#525E6B] hover:text-[#1F2933] cursor-pointer"
+                    aria-label="Close filter dialog"
+                    className="w-8 h-8 rounded-xl glass-btn-secondary flex items-center justify-center text-[#525E6B] hover:text-[#1F2933] cursor-pointer shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
 
-                <div className="p-5 overflow-y-auto flex-1">{renderFilterSections('desk')}</div>
+                <div className="p-4 md:p-5 overflow-y-auto flex-1">
+                  {renderFilterSections('filter')}
+                </div>
 
                 {/* 8. Reset All & Apply Filters */}
-                <div className="px-5 py-3.5 glass-modal-footer flex items-center justify-between gap-2 shrink-0">
+                <div className="px-4 md:px-5 py-3.5 glass-modal-footer flex items-center justify-between gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={handleResetAllFilters}
-                    className="px-4 py-2 text-xs font-semibold glass-btn-secondary rounded-xl cursor-pointer"
+                    className="px-3.5 md:px-4 py-2 text-xs font-semibold glass-btn-secondary rounded-xl cursor-pointer"
                   >
                     Reset All
                   </button>
@@ -1711,14 +1820,14 @@ export default function TransactionsPage() {
                     <button
                       type="button"
                       onClick={() => dismissFilterPopup(true)}
-                      className="px-3.5 py-2 text-xs font-semibold text-[#525E6B] hover:text-[#1F2933] rounded-xl cursor-pointer"
+                      className="px-3 md:px-3.5 py-2 text-xs font-semibold text-[#525E6B] hover:text-[#1F2933] rounded-xl cursor-pointer"
                     >
                       Close
                     </button>
                     <button
                       type="submit"
                       disabled={Boolean(draftValidationError)}
-                      className="px-5 py-2 text-xs font-bold glass-btn-primary rounded-xl cursor-pointer disabled:opacity-45"
+                      className="px-4 md:px-5 py-2 text-xs font-bold glass-btn-primary rounded-xl cursor-pointer disabled:opacity-45"
                     >
                       Apply Filters
                     </button>
@@ -1729,66 +1838,6 @@ export default function TransactionsPage() {
           </>,
           document.body
         )}
-
-      {/* ── Mobile Liquid Glass Bottom Sheet / Drawer (375px Safe) ───── */}
-      {isFilterPopupOpen && (
-        <div
-          className="md:hidden fixed inset-0 z-50 flex items-end"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Filter transactions"
-        >
-          <div
-            className="fixed inset-0 glass-modal-backdrop"
-            onClick={() => dismissFilterPopup(false)}
-          />
-          <form
-            onSubmit={handleApplyFilters}
-            className="relative z-10 w-full max-w-full overflow-x-hidden glass-filter-popover rounded-t-3xl max-h-[86dvh] flex flex-col animate-fade-in-up"
-          >
-            <div className="px-5 py-4 glass-modal-header flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <SlidersHorizontal className="w-4 h-4 text-[#E87935] shrink-0" />
-                <h3 className="font-bold text-sm text-[#1F2933] truncate">Filter Transactions</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => dismissFilterPopup(true)}
-                aria-label="Close filters"
-                className="w-8 h-8 rounded-xl glass-btn-secondary flex items-center justify-center cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-4 overflow-y-auto flex-1">{renderFilterSections('mob')}</div>
-            <div className="px-4 py-3.5 glass-modal-footer flex items-center justify-between gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleResetAllFilters}
-                className="px-3.5 py-2 text-xs font-semibold glass-btn-secondary rounded-xl cursor-pointer"
-              >
-                Reset All
-              </button>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => dismissFilterPopup(true)}
-                  className="px-3 py-2 text-xs font-semibold text-[#525E6B] hover:text-[#1F2933] rounded-xl cursor-pointer"
-                >
-                  Close
-                </button>
-                <button
-                  type="submit"
-                  disabled={Boolean(draftValidationError)}
-                  className="px-4 py-2 text-xs font-bold glass-btn-primary rounded-xl cursor-pointer disabled:opacity-45"
-                >
-                  Apply Filters
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
-      )}
 
       {/* ── Transaction Detail View Modal ──────────────────────────── */}
       {viewingTx && (
@@ -1802,23 +1851,25 @@ export default function TransactionsPage() {
             className="fixed inset-0 glass-modal-backdrop"
             onClick={() => setViewingTx(null)}
           />
-          <div className="relative z-10 w-full max-w-md glass-modal rounded-3xl overflow-hidden animate-scale-in">
-            <div className="px-5 py-4 glass-modal-header flex items-center justify-between">
+          <div className="relative z-10 w-full max-w-md max-h-[90dvh] flex flex-col glass-modal rounded-3xl overflow-hidden animate-scale-in">
+            <div className="px-5 py-4 glass-modal-header flex items-center justify-between shrink-0">
               <h3 className="font-bold text-sm text-[#1F2933]">Transaction Details</h3>
               <button
                 type="button"
                 onClick={() => setViewingTx(null)}
                 aria-label="Close details"
-                className="w-8 h-8 rounded-xl glass-btn-secondary flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-xl glass-btn-secondary flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-3 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-base text-[#1F2933]">{viewingTx.title}</span>
+            <div className="p-5 space-y-3 text-xs overflow-y-auto flex-1 min-h-0">
+              <div className="flex items-start justify-between gap-2">
+                <span className="font-bold text-base text-[#1F2933] min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+                  {viewingTx.title}
+                </span>
                 <span
-                  className={`font-black text-base ${
+                  className={`font-black text-base shrink-0 whitespace-nowrap ${
                     viewingTx.type === 'income' ? 'text-[#1E8E5A]' : 'text-[#D94E5A]'
                   }`}
                 >
@@ -1827,44 +1878,46 @@ export default function TransactionsPage() {
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2.5 p-3 glass-secondary rounded-2xl">
-                <div>
+                <div className="min-w-0">
                   <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Type</span>
-                  <span className="font-semibold capitalize text-[#1F2933]">{viewingTx.type}</span>
-                </div>
-                <div>
-                  <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Date</span>
-                  <span className="font-semibold text-[#1F2933]">
-                    {new Date(viewingTx.date || viewingTx.createdAt).toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                    })}
+                  <span className="block font-semibold capitalize text-[#1F2933] break-words [overflow-wrap:anywhere]">
+                    {viewingTx.type}
                   </span>
                 </div>
-                <div>
-                  <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Category</span>
-                  <span className="font-semibold text-[#1F2933]">{viewingTx.category}</span>
+                <div className="min-w-0">
+                  <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Date</span>
+                  <span className="block font-semibold text-[#1F2933] break-words [overflow-wrap:anywhere]">
+                    {formatTransactionDate(viewingTx.date, viewingTx.createdAt)}
+                  </span>
                 </div>
-                <div>
+                <div className="min-w-0">
+                  <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Category</span>
+                  <span className="block font-semibold text-[#1F2933] break-words [overflow-wrap:anywhere]">
+                    {viewingTx.category}
+                  </span>
+                </div>
+                <div className="min-w-0">
                   <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Payment</span>
-                  <span className="font-semibold text-[#1F2933]">
+                  <span className="block font-semibold text-[#1F2933] break-words [overflow-wrap:anywhere]">
                     {viewingTx.paymentMethod || 'Other'}
                   </span>
                 </div>
-                <div className="col-span-2">
+                <div className="col-span-2 min-w-0">
                   <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Group</span>
-                  <span className="font-semibold text-[#1F2933]">
+                  <span className="block font-semibold text-[#1F2933] break-words [overflow-wrap:anywhere]">
                     {viewingTx.group?.title || 'Personal Transaction'}
                   </span>
                 </div>
                 {viewingTx.note && (
-                  <div className="col-span-2">
+                  <div className="col-span-2 min-w-0">
                     <span className="block text-[10px] font-bold text-[#7B8490] uppercase">Notes</span>
-                    <span className="text-[#1F2933]">{viewingTx.note}</span>
+                    <span className="block text-[#1F2933] break-words [overflow-wrap:anywhere]">
+                      {viewingTx.note}
+                    </span>
                   </div>
                 )}
                 {Array.isArray(viewingTx.tags) && viewingTx.tags.length > 0 && (
-                  <div className="col-span-2">
+                  <div className="col-span-2 min-w-0">
                     <span className="block text-[10px] font-bold text-[#7B8490] uppercase mb-1">
                       Tags
                     </span>
@@ -1872,7 +1925,7 @@ export default function TransactionsPage() {
                       {viewingTx.tags.map((t) => (
                         <span
                           key={t}
-                          className="px-2 py-0.5 rounded-md bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/40 font-semibold"
+                          className="px-2 py-0.5 rounded-md bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/40 font-semibold max-w-full break-words [overflow-wrap:anywhere]"
                         >
                           #{t}
                         </span>
@@ -1882,7 +1935,7 @@ export default function TransactionsPage() {
                 )}
               </div>
             </div>
-            <div className="px-5 py-3.5 glass-modal-footer flex items-center justify-end gap-2">
+            <div className="px-5 py-3.5 glass-modal-footer flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {

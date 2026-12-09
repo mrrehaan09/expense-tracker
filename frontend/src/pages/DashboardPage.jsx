@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useExpenses } from '../context/ExpenseContext';
 import StatCard from '../components/StatCard';
 import MonthlyChart from '../components/MonthlyChart';
@@ -9,6 +10,7 @@ import {
   Plus,
   ArrowRight,
   TrendingUp,
+  TrendingDown,
   Receipt,
   ArrowUpRight,
   ArrowDownLeft,
@@ -19,8 +21,18 @@ import {
   AlertCircle,
   RotateCw,
   Pencil,
+  CalendarRange,
+  ChevronDown,
 } from 'lucide-react';
 import { formatINR, getPaymentBadge } from '../utils/formatters';
+import {
+  calculateSavingsRate,
+  formatMoMComparisonBadge,
+  getSavingsStatus,
+  resolveSelectedMonthlyKey,
+  selectMonthlyPeriodByKey,
+} from '../utils/analyticsHelpers';
+import { buildMonthTransactionsUrl, buildTransactionsUrl } from '../utils/explorerHelpers';
 
 export default function DashboardPage() {
   const {
@@ -30,17 +42,54 @@ export default function DashboardPage() {
     fetchExpenses,
     summary,
     categoryBreakdown,
-    monthlyStats,
     transactions,
+    monthlyAnalytics,
+    selectedMonthlyYear,
+    setSelectedMonthlyYear,
+    availableMonthlyYears,
+    monthlyLoading,
+    monthlyError,
+    refreshMonthlyAnalytics,
     openCreateTransactionModal,
     openEditTransactionModal,
     setIsExportModalOpen,
   } = useExpenses();
 
-  const savingsRate =
-    summary.totalIncome > 0
-      ? Math.max(0, Math.round(((summary.totalIncome - summary.totalExpense) / summary.totalIncome) * 100))
-      : 0;
+  const navigate = useNavigate();
+  const [selectedMonthKey, setSelectedMonthKey] = useState('');
+
+  const handleMonthDrillDown = (period) => {
+    const url = buildMonthTransactionsUrl(period);
+    if (url) navigate(url);
+  };
+
+  const monthlyPeriods = monthlyAnalytics?.months || [];
+  const activeMonthKey = resolveSelectedMonthlyKey(monthlyPeriods, selectedMonthKey);
+  const activeMonth = selectMonthlyPeriodByKey(monthlyPeriods, activeMonthKey);
+  const activeYearValue =
+    selectedMonthlyYear !== null
+      ? String(selectedMonthlyYear)
+      : String(monthlyAnalytics?.selectedYear ?? '');
+
+  const incomeMoM = activeMonth
+    ? formatMoMComparisonBadge(
+        activeMonth.comparison?.incomeDelta,
+        activeMonth.comparison?.incomeDeltaPct
+      )
+    : null;
+  const expenseMoM = activeMonth
+    ? formatMoMComparisonBadge(
+        activeMonth.comparison?.expenseDelta,
+        activeMonth.comparison?.expenseDeltaPct,
+        { invertColors: true }
+      )
+    : null;
+  const savingsMoM = activeMonth
+    ? formatMoMComparisonBadge(activeMonth.comparison?.savingsDelta, null)
+    : null;
+
+  const savingsRate = calculateSavingsRate(summary.totalIncome, summary.totalExpense);
+  const savingsStatus = getSavingsStatus(savingsRate);
 
   const recentTransactions = transactions.slice(0, 6);
 
@@ -100,21 +149,31 @@ export default function DashboardPage() {
               title="Net Balance"
               amount={summary.totalBalance}
               subtitle="Available Cash Flow"
+              to={buildTransactionsUrl()}
+              ariaLabel="Net Balance: view all transactions"
             />
             <StatCard
               type="income"
               title="Total Income"
               amount={summary.totalIncome}
               subtitle="All Recorded Inflows"
+              to={buildTransactionsUrl({ type: 'income' })}
+              ariaLabel="Total Income: view all income transactions"
             />
             <StatCard
               type="expense"
               title="Total Expenses"
               amount={summary.totalExpense}
               subtitle="All Recorded Outflows"
+              to={buildTransactionsUrl({ type: 'expense' })}
+              ariaLabel="Total Expenses: view all expense transactions"
             />
             {/* Card 4: Savings Rate */}
-            <div className="glass-surface rounded-xl sm:rounded-2xl p-4 sm:p-6 minimal-card flex flex-col justify-between">
+            <Link
+              to="/analytics#historical-monthly-analysis"
+              aria-label="Savings Rate: view historical monthly analysis in Analytics"
+              className="glass-surface rounded-xl sm:rounded-2xl p-4 sm:p-6 minimal-card flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer"
+            >
               <div className="flex items-center justify-between mb-3 sm:mb-4">
                 <span className="text-[10px] sm:text-[11px] font-bold text-[#7B8490] uppercase tracking-wider">
                   Savings Rate
@@ -124,30 +183,319 @@ export default function DashboardPage() {
                 </div>
               </div>
               <div className="space-y-1.5 sm:space-y-2">
-                <div className="text-xl sm:text-3xl font-black text-[#263238] tracking-tight font-sans">
+                <div
+                  className={`text-xl sm:text-3xl font-black tracking-tight font-sans ${
+                    savingsRate < 0 ? 'text-[#D94E5A]' : 'text-[#263238]'
+                  }`}
+                >
                   {savingsRate}%
                 </div>
                 <div className="flex items-center gap-2 pt-0.5">
-                  <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full border bg-[#FFF4EA] text-[#C85D1A] border-[#F2A65A]/40">
-                    {savingsRate >= 20 ? 'Strong Savings' : 'Moderate'}
+                  <span
+                    className={`inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                      savingsRate < 0
+                        ? 'bg-[#FEF2F2] text-[#D94E5A] border-[#FECACA]'
+                        : 'bg-[#FFF4EA] text-[#C85D1A] border-[#F2A65A]/40'
+                    }`}
+                  >
+                    {savingsStatus}
                   </span>
                   <span className="text-[11px] sm:text-xs text-[#7B8490] font-medium truncate">
                     of total income
                   </span>
                 </div>
               </div>
-            </div>
+            </Link>
           </>
+        )}
+      </div>
+
+      {/* ── Section 2B: Monthly Financial Tracking ────────────────── */}
+      <div className="animate-section-3 glass-surface rounded-xl sm:rounded-2xl p-4 sm:p-6 minimal-card space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="w-8 h-8 rounded-lg bg-[#FFF4EA] text-[#E87935] flex items-center justify-center border border-[#F2A65A]/40 shrink-0">
+                <CalendarRange className="w-4 h-4" />
+              </div>
+              <h3 className="text-sm sm:text-base font-bold text-[#263238]">
+                Monthly Financial Tracking
+              </h3>
+              {monthlyLoading && monthlyPeriods.length > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FFF4EA] text-[#C85D1A] border border-[#F2A65A]/45">
+                  <RotateCw className="w-2.5 h-2.5 animate-spin text-[#E87935]" aria-hidden="true" />
+                  Updating...
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] sm:text-xs text-[#7B8490] mt-1">
+              {activeMonth
+                ? `${activeMonth.fullLabel} (${activeMonth.startDate} to ${activeMonth.endDate}) · ${activeMonth.transactionCount} transaction${activeMonth.transactionCount === 1 ? '' : 's'}`
+                : 'Select a year and month to inspect historical performance'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="relative">
+              <select
+                value={activeYearValue}
+                onChange={(e) => setSelectedMonthlyYear(e.target.value)}
+                aria-label="Select monthly tracking year"
+                className="appearance-none pl-3 pr-8 py-2 text-xs glass-input rounded-xl text-[#1F2933] font-semibold cursor-pointer min-h-[36px]"
+              >
+                {activeYearValue &&
+                  activeYearValue !== 'all' &&
+                  !availableMonthlyYears.includes(Number(activeYearValue)) && (
+                    <option value={activeYearValue}>{activeYearValue}</option>
+                  )}
+                {availableMonthlyYears.map((yr) => (
+                  <option key={yr} value={String(yr)}>
+                    {yr}
+                  </option>
+                ))}
+                <option value="all">All Years</option>
+              </select>
+              <ChevronDown
+                className="w-3.5 h-3.5 text-[#7B8490] pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2"
+                aria-hidden="true"
+              />
+            </div>
+
+            {monthlyPeriods.length > 0 && (
+              <div className="relative">
+                <select
+                  value={activeMonthKey}
+                  onChange={(e) => setSelectedMonthKey(e.target.value)}
+                  aria-label="Select month"
+                  className="appearance-none pl-3 pr-8 py-2 text-xs glass-input rounded-xl text-[#1F2933] font-semibold cursor-pointer min-h-[36px]"
+                >
+                  {monthlyPeriods.map((m) => (
+                    <option key={m.key} value={m.key}>
+                      {m.fullLabel}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="w-3.5 h-3.5 text-[#7B8490] pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+              </div>
+            )}
+
+            {activeMonth && (
+              <Link
+                to={buildMonthTransactionsUrl(activeMonth)}
+                aria-label={`View transactions for ${activeMonth.fullLabel}`}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold glass-btn-secondary rounded-xl text-[#C85D1A] hover:text-[#E87935] whitespace-nowrap min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935]"
+              >
+                <span>View Month</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {monthlyError && (
+          <div
+            role="alert"
+            className="p-3 bg-[#D94E5A]/15 border border-[#D94E5A]/30 text-[#B42333] text-xs font-semibold rounded-xl flex items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 break-words">{monthlyError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={refreshMonthlyAnalytics}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white/80 hover:bg-white rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
+            >
+              <RotateCw className="w-3 h-3" aria-hidden="true" />
+              <span>Retry</span>
+            </button>
+          </div>
+        )}
+
+        {monthlyLoading && monthlyPeriods.length === 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+            <StatCardSkeleton />
+            <StatCardSkeleton />
+            <StatCardSkeleton />
+            <StatCardSkeleton />
+          </div>
+        ) : !activeMonth ? (
+          <div className="text-center py-6 px-4 rounded-2xl glass-secondary">
+            <p className="text-xs font-bold text-[#263238]">No monthly records available yet</p>
+            <p className="text-[11px] text-[#7B8490] mt-1">
+              Add transactions to track month-wise income, expenses, and savings.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+            {/* Monthly Income */}
+            <Link
+              to={buildMonthTransactionsUrl(activeMonth, { type: 'income' })}
+              aria-label={`Monthly Income for ${activeMonth.fullLabel}: view income transactions`}
+              className="p-4 glass-primary rounded-2xl minimal-card space-y-1.5 block transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-[#7B8490] uppercase tracking-wider">
+                  Monthly Income
+                </span>
+                <TrendingUp className="w-4 h-4 text-[#1E8E5A]" aria-hidden="true" />
+              </div>
+              <div className="text-lg sm:text-xl font-black text-[#1E8E5A] font-sans tracking-tight">
+                +{formatINR(activeMonth.income)}
+              </div>
+              <div className="text-[11px] font-semibold">
+                {incomeMoM ? (
+                  <span
+                    className={
+                      incomeMoM.tone === 'positive'
+                        ? 'text-[#1E8E5A]'
+                        : incomeMoM.tone === 'negative'
+                        ? 'text-[#D94E5A]'
+                        : 'text-[#7B8490]'
+                    }
+                  >
+                    {incomeMoM.delta >= 0 ? '+' : ''}
+                    {formatINR(incomeMoM.delta)}
+                    {incomeMoM.pctText ? ` (${incomeMoM.pctText})` : ''} vs {activeMonth.comparison.previousKey}
+                  </span>
+                ) : (
+                  <span className="text-[#7B8490]">No prior month comparison</span>
+                )}
+              </div>
+            </Link>
+
+            {/* Monthly Expenses */}
+            <Link
+              to={buildMonthTransactionsUrl(activeMonth, { type: 'expense' })}
+              aria-label={`Monthly Expenses for ${activeMonth.fullLabel}: view expense transactions`}
+              className="p-4 glass-primary rounded-2xl minimal-card space-y-1.5 block transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87935] cursor-pointer"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-[#7B8490] uppercase tracking-wider">
+                  Monthly Expenses
+                </span>
+                <TrendingDown className="w-4 h-4 text-[#D94E5A]" aria-hidden="true" />
+              </div>
+              <div className="text-lg sm:text-xl font-black text-[#D94E5A] font-sans tracking-tight">
+                -{formatINR(activeMonth.expense)}
+              </div>
+              <div className="text-[11px] font-semibold">
+                {expenseMoM ? (
+                  <span
+                    className={
+                      expenseMoM.tone === 'positive'
+                        ? 'text-[#1E8E5A]'
+                        : expenseMoM.tone === 'negative'
+                        ? 'text-[#D94E5A]'
+                        : 'text-[#7B8490]'
+                    }
+                  >
+                    {expenseMoM.delta >= 0 ? '+' : ''}
+                    {formatINR(expenseMoM.delta)}
+                    {expenseMoM.pctText ? ` (${expenseMoM.pctText})` : ''} vs {activeMonth.comparison.previousKey}
+                  </span>
+                ) : (
+                  <span className="text-[#7B8490]">No prior month comparison</span>
+                )}
+              </div>
+            </Link>
+
+            {/* Monthly Net Savings */}
+            <div className="p-4 glass-primary rounded-2xl minimal-card space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-[#7B8490] uppercase tracking-wider">
+                  Monthly Net Savings
+                </span>
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                    activeMonth.savings > 0
+                      ? 'bg-[#ECFDF5] text-[#1E8E5A] border-[#A7F3D0]'
+                      : activeMonth.savings < 0
+                      ? 'bg-[#FEF2F2] text-[#D94E5A] border-[#FECACA]'
+                      : 'bg-[#F1EEE8] text-[#5C6672] border-[#263238]/10'
+                  }`}
+                >
+                  {activeMonth.savings > 0 ? 'Surplus' : activeMonth.savings < 0 ? 'Deficit' : 'Break-even'}
+                </span>
+              </div>
+              <div
+                className={`text-lg sm:text-xl font-black font-sans tracking-tight ${
+                  activeMonth.savings < 0
+                    ? 'text-[#D94E5A]'
+                    : activeMonth.savings > 0
+                    ? 'text-[#1E8E5A]'
+                    : 'text-[#263238]'
+                }`}
+              >
+                {formatINR(activeMonth.savings)}
+              </div>
+              <div className="text-[11px] font-semibold">
+                {savingsMoM ? (
+                  <span
+                    className={
+                      savingsMoM.tone === 'positive'
+                        ? 'text-[#1E8E5A]'
+                        : savingsMoM.tone === 'negative'
+                        ? 'text-[#D94E5A]'
+                        : 'text-[#7B8490]'
+                    }
+                  >
+                    {savingsMoM.delta >= 0 ? '+' : ''}
+                    {formatINR(savingsMoM.delta)} vs {activeMonth.comparison.previousKey}
+                  </span>
+                ) : (
+                  <span className="text-[#7B8490]">No prior month comparison</span>
+                )}
+              </div>
+            </div>
+
+            {/* Monthly Savings Rate & Activity */}
+            <div className="p-4 glass-primary rounded-2xl minimal-card space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-[#7B8490] uppercase tracking-wider">
+                  Monthly Savings Rate
+                </span>
+                <span className="text-[11px] font-semibold text-[#5C6672]">
+                  {activeMonth.transactionCount} tx{activeMonth.transactionCount === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div
+                className={`text-lg sm:text-xl font-black font-sans tracking-tight ${
+                  activeMonth.savingsRate < 0 ? 'text-[#D94E5A]' : 'text-[#263238]'
+                }`}
+              >
+                {activeMonth.savingsRate}%
+              </div>
+              <div>
+                <span
+                  className={`inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                    activeMonth.savingsRate < 0
+                      ? 'bg-[#FEF2F2] text-[#D94E5A] border-[#FECACA]'
+                      : 'bg-[#FFF4EA] text-[#C85D1A] border-[#F2A65A]/40'
+                  }`}
+                >
+                  {getSavingsStatus(activeMonth.savingsRate)}
+                </span>
+              </div>
+            </div>
+          </div>
         )}
       </div>
 
       {/* ── Section 3: Charts Row ─── */}
       <div className="animate-section-3 grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 items-stretch">
         <div className="lg:col-span-2 flex flex-col min-w-0">
-          {loading ? (
+          {monthlyLoading && monthlyPeriods.length === 0 ? (
             <ChartSkeleton height="h-80" />
           ) : (
-            <MonthlyChart data={monthlyStats} />
+            <MonthlyChart
+              data={monthlyPeriods}
+              xAxisKey={activeYearValue === 'all' ? 'fullLabel' : 'label'}
+              onMonthSelect={handleMonthDrillDown}
+            />
           )}
         </div>
         <div className="lg:col-span-1 flex flex-col min-w-0">

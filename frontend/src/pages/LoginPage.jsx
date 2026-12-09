@@ -1,17 +1,23 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Mail, Lock, AlertCircle, ArrowRight } from 'lucide-react';
+import { Mail, Lock, AlertCircle, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo';
 import Footer from '../components/Footer';
+import GoogleSignInButton from '../components/GoogleSignInButton';
+import LinkGoogleAccountModal from '../components/LinkGoogleAccountModal';
+import { getPostAuthRoute, parseAuthApiError } from '../utils/authHelpers';
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
 
   const [form, setForm] = useState({ email: '', password: '' });
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [pendingLinkChallenge, setPendingLinkChallenge] = useState(null);
 
   // Surface session expiry or auth notifications
   useEffect(() => {
@@ -25,8 +31,11 @@ export default function LoginPage() {
   const handleChange = (e) =>
     setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
 
+  const isBusy = loading || googleLoading;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isBusy) return;
     setError('');
 
     if (!form.email.trim() || !form.password) {
@@ -35,19 +44,50 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
-      await login(form.email.trim(), form.password);
-      navigate('/dashboard');
+      const data = await login(form.email.trim(), form.password);
+      navigate(getPostAuthRoute(data?.user));
     } catch (err) {
-      const message =
-        err.response?.data?.message ||
-        (err.code === 'ERR_NETWORK' || !err.response
-          ? 'Unable to connect to the server. Please check your backend URL and network connection.'
-          : 'Invalid credentials. Please verify your email and password.');
-      setError(message);
+      const parsed = parseAuthApiError(
+        err,
+        'Invalid credentials. Please verify your email and password.'
+      );
+      setError(parsed.message);
     } finally {
       setLoading(false);
     }
   };
+
+  const handleGoogleCredential = useCallback(
+    async (credential) => {
+      if (isBusy) return;
+      setError('');
+      setGoogleLoading(true);
+      try {
+        const result = await loginWithGoogle(credential);
+        if (result.requiresLinkConfirmation) {
+          setPendingLinkChallenge({
+            pendingLinkToken: result.pendingLinkToken,
+            email: result.email,
+            expiresInSeconds: result.expiresInSeconds,
+            message: result.message,
+          });
+          return;
+        }
+        if (result.authenticated) {
+          navigate(getPostAuthRoute(result.user));
+        }
+      } catch (err) {
+        const parsed = parseAuthApiError(
+          err,
+          'Google Sign-In failed. Please verify your account or try again.'
+        );
+        setError(parsed.message);
+      } finally {
+        setGoogleLoading(false);
+      }
+    },
+    [isBusy, loginWithGoogle, navigate]
+  );
 
   return (
     <div className="min-h-screen liquid-canvas text-[#263238] flex flex-col relative overflow-hidden">
@@ -70,7 +110,7 @@ export default function LoginPage() {
             <div>
               <h2 className="text-base font-bold text-[#263238]">Sign in to your account</h2>
               <p className="text-xs text-[#7B8490] mt-0.5">
-                Enter your email and password to access your dashboard
+                Enter your email and password or continue with Google
               </p>
             </div>
 
@@ -98,6 +138,7 @@ export default function LoginPage() {
                     autoComplete="email"
                     value={form.email}
                     onChange={handleChange}
+                    disabled={isBusy}
                     placeholder="name@example.com"
                     className="w-full pl-10 pr-3.5 py-2.5 text-xs glass-input rounded-xl text-[#263238] placeholder:text-[#7B8490]/70 font-medium"
                   />
@@ -116,25 +157,42 @@ export default function LoginPage() {
                   <input
                     id="login-password"
                     name="password"
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     autoComplete="current-password"
                     value={form.password}
                     onChange={handleChange}
+                    disabled={isBusy}
                     placeholder="••••••••"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-xs glass-input rounded-xl text-[#263238] placeholder:text-[#7B8490]/70 font-medium"
+                    className="w-full pl-10 pr-10 py-2.5 text-xs glass-input rounded-xl text-[#263238] placeholder:text-[#7B8490]/70 font-medium"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7B8490] hover:text-[#263238] p-1 cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={isBusy}
                 className="w-full mt-2 py-2.5 px-4 glass-btn-primary text-xs font-bold rounded-xl flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 <span>{loading ? 'Signing in...' : 'Sign In'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </form>
+
+            <GoogleSignInButton
+              onCredential={handleGoogleCredential}
+              onError={(msg) => setError(msg)}
+              disabled={loading}
+              loading={googleLoading}
+              text="continue_with"
+            />
 
             <div className="pt-4 border-t border-[#263238]/[0.09] text-center text-xs text-[#7B8490]">
               Don&apos;t have an account?{' '}
@@ -148,6 +206,21 @@ export default function LoginPage() {
           </div>
         </div>
       </div>
+
+      {Boolean(pendingLinkChallenge) && (
+        <LinkGoogleAccountModal
+          isOpen
+          challengeData={pendingLinkChallenge}
+          onCancel={() => {
+            setPendingLinkChallenge(null);
+            setError('');
+          }}
+          onSuccess={(data) => {
+            setPendingLinkChallenge(null);
+            navigate(getPostAuthRoute(data?.user));
+          }}
+        />
+      )}
 
       <Footer compact />
     </div>

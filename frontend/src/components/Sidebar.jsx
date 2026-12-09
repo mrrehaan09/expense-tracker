@@ -9,10 +9,12 @@ import {
   X,
   ShieldCheck,
   TrendingUp,
+  KeyRound,
+  Settings,
 } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 
-export default function Sidebar({ isOpen, onClose }) {
+export default function Sidebar({ isOpen, onClose, onOpenSecurity }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -27,6 +29,7 @@ export default function Sidebar({ isOpen, onClose }) {
     { path: '/transactions', label: 'Transactions', icon: Receipt },
     { path: '/groups', label: 'Expense Groups', icon: Users },
     { path: '/analytics', label: 'Analytics', icon: PieChart },
+    { path: '/settings', label: 'Settings', icon: Settings },
   ];
 
   const initials = user?.name
@@ -125,7 +128,13 @@ export default function Sidebar({ isOpen, onClose }) {
 
       {/* User Profile & Logout Bottom Bar */}
       <div className="p-3.5 border-t border-[#263238]/[0.08] bg-white/45">
-        <div className="flex items-center gap-3 p-2.5 rounded-xl glass-secondary mb-2.5">
+        {/* User Profile Card + Account Security Trigger */}
+        <button
+          type="button"
+          onClick={() => onOpenSecurity?.()}
+          aria-label="Open account and sign-in security settings"
+          className="w-full text-left flex items-center gap-3 p-2.5 rounded-xl glass-secondary hover:bg-white/75 border border-transparent hover:border-[#F2A65A]/45 transition-all mb-2 cursor-pointer group"
+        >
           <div className="w-8 h-8 rounded-lg bg-[#FFF4EA] border border-[#F2A65A]/35 flex items-center justify-center text-xs font-bold text-[#C85D1A] flex-shrink-0">
             {initials}
           </div>
@@ -135,8 +144,14 @@ export default function Sidebar({ isOpen, onClose }) {
               <ShieldCheck className="w-3 h-3 text-[#1E8E5A] flex-shrink-0" />
             </div>
             <p className="text-[11px] text-[#7B8490] truncate">{user?.email || 'user@example.com'}</p>
+            <div className="flex items-center gap-1 mt-1 text-[10px] font-semibold text-[#C85D1A] group-hover:text-[#E87935]">
+              <KeyRound className="w-3 h-3 shrink-0" />
+              <span>
+                {user?.googleLinked ? 'Security · Google Linked' : 'Account & Google Security'}
+              </span>
+            </div>
           </div>
-        </div>
+        </button>
 
         <button
           onClick={handleLogout}

@@ -43,7 +43,7 @@
     radial-gradient(720px 480px at 18% 88%, rgba(212, 184, 152, 0.28), transparent 64%),
     radial-gradient(640px 440px at 90% 88%, rgba(242, 166, 90, 0.26), transparent 62%),
     linear-gradient(135deg, #F6F1EA 0%, #EFE6DA 50%, #F4EDE3 100%);
-  background-attachment: fixed;
+  background-attachment: scroll;
 }
 
 /* ── Level 2: Primary Frosted Liquid Glass (KPIs, Charts, Main Panels) ── */
@@ -522,4 +522,384 @@
   .glass-btn-secondary:hover {
     transform: none !important;
   }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   FINTRACK NIGHT MODE (html.dark)
+   Deep midnight/navy-purple backgrounds, neon violet/purple accents (#A855F7, #8B5CF6),
+   dark translucent glass cards, and preserved green/coral financial semantics.
+   ══════════════════════════════════════════════════════════════════════════════ */
+html.dark {
+  color-scheme: dark;
+  --bg-page: #0b0a18;
+  --text-main: #f3f0ff;
+  --text-secondary: #c4b5fd;
+  --text-muted: #94a3b8;
+  --finance-income: #10b981;
+  --finance-expense: #fb7185;
+}
+
+html.dark body {
+  background-color: #0b0a18;
+  color: #f3f0ff;
+  color-scheme: dark;
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+html.dark .liquid-canvas {
+  background-color: #0b0a18;
+  background-image:
+    radial-gradient(680px 440px at 10% 8%, rgba(168, 85, 247, 0.22), transparent 62%),
+    radial-gradient(560px 420px at 88% 12%, rgba(139, 92, 246, 0.18), transparent 60%),
+    radial-gradient(620px 460px at 54% 48%, rgba(30, 27, 75, 0.45), transparent 66%),
+    radial-gradient(720px 480px at 18% 88%, rgba(88, 28, 135, 0.22), transparent 64%),
+    linear-gradient(135deg, #090814 0%, #121028 50%, #0b0a18 100%);
+  color: #f3f0ff;
+}
+
+html.dark .glass-primary,
+html.dark .glass-surface,
+html.dark .glass-panel {
+  background: rgba(20, 18, 42, 0.78);
+  border-color: rgba(168, 85, 247, 0.24);
+  box-shadow:
+    0 14px 36px -12px rgba(0, 0, 0, 0.55),
+    0 0 24px -8px rgba(168, 85, 247, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #f3f0ff;
+}
+
+html.dark .glass-secondary {
+  background: rgba(26, 23, 54, 0.62);
+  border-color: rgba(168, 85, 247, 0.18);
+  color: #f3f0ff;
+}
+
+html.dark .glass-elevated,
+html.dark .glass-header,
+html.dark .glass-sidebar {
+  background: rgba(33, 25, 54, 0.94);
+  border-color: rgba(168, 85, 247, 0.32);
+  box-shadow:
+    0 24px 56px -14px rgba(0, 0, 0, 0.65),
+    0 0 28px -10px rgba(139, 92, 246, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #f3f0ff;
+}
+
+html.dark .glass-nav-active {
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.22), rgba(139, 92, 246, 0.14));
+  border-color: rgba(168, 85, 247, 0.45);
+  color: #f5f3ff;
+  box-shadow: 0 0 18px -6px rgba(168, 85, 247, 0.45);
+}
+
+html.dark .glass-btn-primary {
+  background: linear-gradient(135deg, #a855f7, #8b5cf6);
+  border-color: rgba(192, 132, 252, 0.5);
+  color: #ffffff;
+  box-shadow: 0 8px 22px -6px rgba(168, 85, 247, 0.55);
+}
+
+html.dark .glass-btn-secondary {
+  background: rgba(30, 27, 62, 0.82);
+  border-color: rgba(168, 85, 247, 0.28);
+  color: #f3f0ff;
+}
+
+/* Global surface, text, border, and form overrides for Night Mode */
+html.dark .bg-white,
+html.dark .bg-white\/95,
+html.dark .bg-white\/90,
+html.dark .bg-white\/80,
+html.dark .bg-white\/70,
+html.dark .bg-white\/60,
+html.dark .bg-white\/50 {
+  background-color: rgba(20, 18, 42, 0.84);
+}
+
+html.dark .bg-\[\#F7F5F1\],
+html.dark .bg-\[\#F7F5F1\]\/80,
+html.dark .bg-\[\#F7F5F1\]\/70,
+html.dark .bg-\[\#EFECE6\] {
+  background-color: rgba(28, 25, 58, 0.78);
+}
+
+html.dark .text-\[\#263238\],
+html.dark .text-\[\#1F2933\] {
+  color: #f3f0ff;
+}
+
+html.dark .text-\[\#5C6672\],
+html.dark .text-\[\#525E6B\] {
+  color: #cbd5e1;
+}
+
+html.dark .text-\[\#7B8490\],
+html.dark .text-\[\#6E7A87\] {
+  color: #94a3b8;
+}
+
+html.dark .border-\[\#263238\]\/\[0\.10\],
+html.dark .border-\[\#263238\]\/\[0\.09\],
+html.dark .border-\[\#263238\]\/\[0\.08\],
+html.dark .border-\[\#263238\]\/15,
+html.dark .border-\[\#263238\]\/10 {
+  border-color: rgba(168, 85, 247, 0.22);
+}
+
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: rgba(15, 13, 33, 0.88);
+  color: #f3f0ff;
+  border-color: rgba(168, 85, 247, 0.28);
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #94a3b8;
+}
+
+html.dark option {
+  background-color: #131129;
+  color: #f3f0ff;
+}
+
+/* Smooth theme transitions (respecting prefers-reduced-motion) */
+@media (prefers-reduced-motion: no-preference) {
+  body,
+  .liquid-canvas,
+  .glass-primary,
+  .glass-secondary,
+  .glass-elevated,
+  .glass-header,
+  .glass-sidebar,
+  .glass-panel,
+  .glass-btn-primary,
+  .glass-btn-secondary {
+    transition:
+      background-color 180ms ease,
+      border-color 180ms ease,
+      color 180ms ease;
+  }
+}
+
+/* Comprehensive surface, tint, hover, border, and Recharts overrides in Night Mode */
+html.dark [class*="bg-white"] {
+  background-color: rgba(20, 18, 42, 0.82);
+}
+
+html.dark [class*="hover:bg-white"]:hover {
+  background-color: rgba(34, 30, 68, 0.9);
+}
+
+html.dark [class*="bg-[#F7F5F1]"],
+html.dark [class*="bg-[#EFECE6]"] {
+  background-color: rgba(28, 25, 58, 0.78);
+}
+
+html.dark [class*="hover:bg-[#F7F5F1]"]:hover,
+html.dark [class*="hover:bg-[#EFECE6]"]:hover {
+  background-color: rgba(42, 37, 82, 0.88);
+}
+
+html.dark [class*="bg-[#FFF4EA]"] {
+  background-color: rgba(168, 85, 247, 0.16);
+}
+
+html.dark [class*="bg-[#ECFDF5]"],
+html.dark .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+
+html.dark .bg-red-50,
+html.dark .bg-red-50\/70 {
+  background-color: rgba(244, 63, 94, 0.14);
+}
+
+html.dark .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+
+html.dark .text-emerald-800,
+html.dark .text-emerald-700 {
+  color: #6ee7b7;
+}
+
+html.dark .text-red-700,
+html.dark .text-red-800 {
+  color: #fda4af;
+}
+
+html.dark .text-amber-900 {
+  color: #fcd34d;
+}
+
+html.dark [class*="border-[#263238]"] {
+  border-color: rgba(168, 85, 247, 0.22);
+}
+
+html.dark .recharts-cartesian-grid line {
+  stroke: rgba(168, 85, 247, 0.16);
+}
+
+html.dark .recharts-cartesian-axis-tick-value,
+html.dark .recharts-legend-item-text {
+  fill: #cbd5e1 !important;
+  color: #cbd5e1 !important;
+}
+
+/* Night Mode Cursor-Following Neon Purple Glow & Card Hover Illumination */
+html.dark .night-cursor-glow {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 420px;
+  height: 420px;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 1;
+  will-change: transform;
+  contain: strict;
+  background: radial-gradient(
+    circle,
+    rgba(168, 85, 247, 0.14),
+    rgba(139, 92, 246, 0.05) 42%,
+    transparent 72%
+  );
+}
+
+html.dark .glass-primary:hover,
+html.dark .glass-panel:hover,
+html.dark .minimal-card:hover {
+  border-color: rgba(168, 85, 247, 0.44);
+  box-shadow:
+    0 16px 40px -12px rgba(0, 0, 0, 0.6),
+    0 0 26px -6px rgba(168, 85, 247, 0.3);
+}
+
+/* Night Mode Dialogs & Modals (AddTransactionModal, ExportPdfModal, etc.) */
+html.dark .glass-dialog,
+html.dark .glass-modal,
+html.dark .glass-filter-popover {
+  background: rgba(24, 19, 44, 0.94);
+  border-color: rgba(168, 85, 247, 0.32);
+  box-shadow:
+    0 28px 64px -14px rgba(0, 0, 0, 0.72),
+    0 0 30px -10px rgba(168, 85, 247, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #f3f0ff;
+}
+
+html.dark .glass-modal-header,
+html.dark .glass-dialog .glass-modal-header,
+html.dark .glass-filter-popover .glass-modal-header {
+  background: rgba(33, 25, 54, 0.92);
+  border-bottom-color: rgba(168, 85, 247, 0.24);
+  color: #f3f0ff;
+}
+
+html.dark .glass-modal-footer,
+html.dark .glass-dialog .glass-modal-footer,
+html.dark .glass-filter-popover .glass-modal-footer {
+  background: rgba(20, 16, 38, 0.92);
+  border-top-color: rgba(168, 85, 247, 0.24);
+  color: #f3f0ff;
+}
+
+html.dark .glass-dialog .glass-secondary {
+  background: rgba(33, 25, 54, 0.75);
+  border-color: rgba(168, 85, 247, 0.22);
+}
+
+html.dark .glass-dialog .glass-input {
+  background: rgba(15, 12, 30, 0.88);
+  border-color: rgba(168, 85, 247, 0.28);
+  color: #f3f0ff;
+}
+
+html.dark .glass-dialog .glass-input:focus {
+  background: rgba(20, 16, 40, 0.96);
+  border-color: #a855f7;
+  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.22);
+}
+
+/* Recharts SVG focus & dark-mode polish (removes rectangular click outlines) */
+.recharts-wrapper:focus,
+.recharts-surface:focus,
+.recharts-sector:focus,
+.recharts-layer:focus,
+.recharts-rectangle:focus {
+  outline: none;
+}
+
+.recharts-sector:focus-visible,
+.recharts-rectangle:focus-visible {
+  outline: 2px solid #e87935;
+  outline-offset: 2px;
+}
+
+html.dark .recharts-sector:focus-visible,
+html.dark .recharts-rectangle:focus-visible {
+  outline: 2px solid #a855f7;
+  outline-offset: 2px;
+}
+
+html.dark .recharts-sector {
+  stroke: rgba(15, 13, 33, 0.85);
+}
+
+html.dark .recharts-tooltip-cursor {
+  fill: rgba(168, 85, 247, 0.12);
+}
+
+/* Lightweight static ambient glow (zero rAF/pointermove overhead) */
+html.dark .night-cursor-glow {
+  width: 520px;
+  height: 520px;
+  transform: translate3d(calc(50vw - 260px), 8vh, 0);
+  will-change: auto;
+}
+
+/* Night Mode Footer & Remaining Light Surface Overrides */
+html.dark .glass-footer,
+html.dark .glass-footer-floating {
+  background: rgba(16, 14, 34, 0.88);
+  border-color: rgba(168, 85, 247, 0.26);
+  box-shadow:
+    0 18px 42px -12px rgba(0, 0, 0, 0.6),
+    0 0 22px -10px rgba(139, 92, 246, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+}
+
+html.dark .glass-footer a:hover,
+html.dark .glass-footer-floating a:hover {
+  color: #c084fc;
+  border-color: rgba(168, 85, 247, 0.45);
+}
+
+html.dark .bg-slate-50,
+html.dark .bg-gray-50,
+html.dark .bg-slate-100,
+html.dark .bg-gray-100 {
+  background-color: rgba(26, 23, 54, 0.72);
+}
+
+html.dark .glass-filter-popover .glass-secondary {
+  background: rgba(33, 25, 54, 0.78);
+  border-color: rgba(168, 85, 247, 0.24);
+}
+
+html.dark .glass-filter-popover .glass-input {
+  background: rgba(15, 12, 30, 0.88);
+  border-color: rgba(168, 85, 247, 0.28);
+  color: #f3f0ff;
+}
+
+html.dark .glass-filter-popover .glass-input:focus {
+  background: rgba(20, 16, 40, 0.96);
+  border-color: #a855f7;
+  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.22);
 }

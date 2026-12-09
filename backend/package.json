@@ -8,7 +8,7 @@
     "start": "node server.js",
     "dev": "nodemon server.js",
     "seed:admin": "node scripts/seedSuperAdmin.js",
-    "test": "node tests/verifyPhase1.js && node tests/verifyPhase2.js && node tests/verifyPhase3.js && node tests/verifyPhase3_1.js && node tests/verifyPhase4_3.js && node tests/verifyTransactionRegression.js && node tests/verifySmartExplorer.js && node tests/verifyCorsPolicy.js",
+    "test": "node tests/verifyPhase1.js && node tests/verifyPhase2.js && node tests/verifyPhase3.js && node tests/verifyPhase3_1.js && node tests/verifyPhase4_3.js && node tests/verifyTransactionRegression.js && node tests/verifySmartExplorer.js && node tests/verifyCorsPolicy.js && node tests/verifyGoogleAuthFoundation.js && node tests/verifyGoogleAuthApis.js && node tests/verifyAuthRateLimiter.js",
     "test:p1": "node tests/verifyPhase1.js",
     "test:p2": "node tests/verifyPhase2.js",
     "test:p3": "node tests/verifyPhase3.js",
@@ -16,7 +16,11 @@
     "test:p4.3": "node tests/verifyPhase4_3.js",
     "test:regression": "node tests/verifyTransactionRegression.js",
     "test:explorer": "node tests/verifySmartExplorer.js",
-    "test:cors": "node tests/verifyCorsPolicy.js"
+    "test:monthly": "node tests/verifyMonthlyTracking.js",
+    "test:cors": "node tests/verifyCorsPolicy.js",
+    "test:google-foundation": "node tests/verifyGoogleAuthFoundation.js",
+    "test:google-apis": "node tests/verifyGoogleAuthApis.js",
+    "test:rate-limit": "node tests/verifyAuthRateLimiter.js"
   },
   "keywords": [],
   "author": "",
@@ -26,6 +30,7 @@
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "google-auth-library": "^11.3.4",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.12.2"
   },
