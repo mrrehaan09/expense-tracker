@@ -25,6 +25,15 @@ app.get('/', (req, res) => {
   res.json({ message: 'Smart Daily Expense Tracker API running 🚀' });
 });
 
+app.get('/api/health', (req, res) => {
+  const dbConnected = mongoose.connection.readyState === 1;
+  res.status(200).json({
+    status: 'ok',
+    service: 'fintrack-api',
+    database: dbConnected ? 'connected' : 'disconnected',
+  });
+});
+
 app.use('/api/auth', authRoutes);
 app.use('/api/expenses', expenseRoutes);
 app.use('/api/groups', groupRoutes);
