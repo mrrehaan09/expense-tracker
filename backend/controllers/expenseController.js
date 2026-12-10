@@ -20,7 +20,8 @@ export const getExpenses = async (req, res) => {
     // Fetch all transactions for this user, newest first, populated with group info
     const transactions = await Expense.find({ user: userId })
       .populate('group', 'title color')
-      .sort({ date: -1, createdAt: -1 });
+      .sort({ date: -1, createdAt: -1 })
+      .lean();
 
     // Calculate summaries from real data
     let totalIncome = 0;

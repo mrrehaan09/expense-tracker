@@ -161,7 +161,6 @@ export function ExpenseProvider({ children }) {
             transactions: res.data.transactions || [],
           });
           setError('');
-          fetchGroups();
           if (isSilent && fetchMonthlyRef.current) {
             fetchMonthlyRef.current();
           }
@@ -246,8 +245,7 @@ export function ExpenseProvider({ children }) {
     try {
       const res = await api.put(`/expenses/${id}`, updateData);
       if (res.data && res.data.success) {
-        await fetchExpenses(true, 0);
-        await fetchGroups();
+        await Promise.all([fetchExpenses(true, 0), fetchGroups()]);
         return { success: true, transaction: res.data.transaction };
       }
       return { success: false, message: 'Failed to update transaction' };
@@ -267,8 +265,7 @@ export function ExpenseProvider({ children }) {
     try {
       const res = await api.post('/groups', groupData);
       if (res.data && res.data.success) {
-        await fetchGroups();
-        await fetchExpenses(true, 0);
+        await Promise.all([fetchGroups(), fetchExpenses(true, 0)]);
         return { success: true, group: res.data.group };
       }
       return { success: false, message: 'Failed to create group' };
@@ -283,8 +280,7 @@ export function ExpenseProvider({ children }) {
     try {
       const res = await api.put(`/groups/${id}`, groupData);
       if (res.data && res.data.success) {
-        await fetchGroups();
-        await fetchExpenses(true, 0);
+        await Promise.all([fetchGroups(), fetchExpenses(true, 0)]);
         return { success: true, group: res.data.group };
       }
       return { success: false, message: 'Failed to update group' };
@@ -299,8 +295,7 @@ export function ExpenseProvider({ children }) {
     try {
       const res = await api.delete(`/groups/${id}`);
       if (res.data && res.data.success) {
-        await fetchGroups();
-        await fetchExpenses(true, 0);
+        await Promise.all([fetchGroups(), fetchExpenses(true, 0)]);
         return { success: true };
       }
       return { success: false, message: 'Failed to delete group' };

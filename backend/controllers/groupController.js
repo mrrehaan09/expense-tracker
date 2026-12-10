@@ -50,8 +50,8 @@ export const getGroups = async (req, res) => {
   try {
     const userId = req.user.id;
 
-    // Fetch user groups, newest first
-    const groups = await Group.find({ user: userId }).sort({ createdAt: -1 });
+    // Fetch user groups, newest first (lean plain objects)
+    const groups = await Group.find({ user: userId }).sort({ createdAt: -1 }).lean();
 
     if (groups.length === 0) {
       return res.status(200).json({
@@ -63,11 +63,13 @@ export const getGroups = async (req, res) => {
 
     const groupIds = groups.map((g) => g._id);
 
-    // Fetch all transactions assigned to these groups in one indexed query
+    // Fetch only fields needed for group stats in one indexed lean query
     const transactions = await Expense.find({
       user: userId,
       group: { $in: groupIds },
-    });
+    })
+      .select('group amount type date createdAt')
+      .lean();
 
     // Group transactions by group ID in memory
     const txByGroup = new Map();
@@ -84,7 +86,7 @@ export const getGroups = async (req, res) => {
       const groupTx = txByGroup.get(group._id.toString()) || [];
       const stats = computeGroupStats(groupTx, group.createdAt);
       return {
-        ...group.toObject(),
+        ...group,
         ...stats,
       };
     });

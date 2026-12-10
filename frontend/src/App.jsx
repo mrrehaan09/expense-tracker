@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -10,15 +11,15 @@ import SuperAdminLayout from './components/admin/SuperAdminLayout';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
-import TransactionsPage from './pages/TransactionsPage';
-import GroupsPage from './pages/GroupsPage';
-import AnalyticsPage from './pages/AnalyticsPage';
-import SettingsPage from './pages/SettingsPage';
-import SuperAdminDashboardPage from './pages/admin/SuperAdminDashboardPage';
-import SuperAdminUsersPage from './pages/admin/SuperAdminUsersPage';
-import SuperAdminUserDossierPage from './pages/admin/SuperAdminUserDossierPage';
-import SuperAdminFeedbackPage from './pages/admin/SuperAdminFeedbackPage';
-import SuperAdminAuditLogsPage from './pages/admin/SuperAdminAuditLogsPage';
+const TransactionsPage = lazy(() => import('./pages/TransactionsPage'));
+const GroupsPage = lazy(() => import('./pages/GroupsPage'));
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const SuperAdminDashboardPage = lazy(() => import('./pages/admin/SuperAdminDashboardPage'));
+const SuperAdminUsersPage = lazy(() => import('./pages/admin/SuperAdminUsersPage'));
+const SuperAdminUserDossierPage = lazy(() => import('./pages/admin/SuperAdminUserDossierPage'));
+const SuperAdminFeedbackPage = lazy(() => import('./pages/admin/SuperAdminFeedbackPage'));
+const SuperAdminAuditLogsPage = lazy(() => import('./pages/admin/SuperAdminAuditLogsPage'));
 
 export default function App() {
   return (

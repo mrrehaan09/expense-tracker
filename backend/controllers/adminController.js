@@ -7,6 +7,7 @@ import Group from '../models/Group.js';
 import AuditLog from '../models/AuditLog.js';
 import LoginHistory from '../models/LoginHistory.js';
 import Feedback from '../models/Feedback.js';
+import PendingAuthLink from '../models/PendingAuthLink.js';
 import { sendPasswordResetEmail } from '../services/emailService.js';
 import { ADMIN_USER_EXCLUSION, sanitizeAdminUserRecord } from '../utils/userAuthHelper.js';
 
@@ -871,5 +872,90 @@ export const getAdminAuditLogs = async (req, res) => {
   } catch (err) {
     console.error('[getAdminAuditLogs error]:', err.message);
     res.status(500).json({ success: false, message: 'Failed to retrieve audit logs.' });
+  }
+};
+
+// ─── 10. Permanently Delete User & Associated Data ─────────────────────────────
+// DELETE /api/admin/users/:id
+export const deleteAdminUser = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid user ID format.' });
+    }
+
+    if (id === req.user.id) {
+      return res.status(400).json({
+        success: false,
+        message: 'Self-protection active: You cannot delete your own administrator account.',
+      });
+    }
+
+    const targetUser = await User.findById(id).select('_id email role status').lean();
+    if (!targetUser) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+
+    if (targetUser.role === 'superadmin') {
+      const activeSuperAdmins = await User.countDocuments({
+        role: 'superadmin',
+        status: 'active',
+      });
+      if (activeSuperAdmins <= 1 && targetUser.status === 'active') {
+        return res.status(400).json({
+          success: false,
+          message: 'Action blocked: Cannot delete the sole active Super Administrator.',
+        });
+      }
+    }
+
+    // Cascade-delete strictly user-owned records before removing the User document
+    const [expenseRes, groupRes, linkRes, loginRes, feedbackRes] = await Promise.all([
+      Expense.deleteMany({ user: targetUser._id }),
+      Group.deleteMany({ user: targetUser._id }),
+      PendingAuthLink.deleteMany({ userId: targetUser._id }),
+      LoginHistory.deleteMany({ user: targetUser._id }),
+      Feedback.deleteMany({ user: targetUser._id }),
+    ]);
+
+    const userDelRes = await User.deleteOne({ _id: targetUser._id });
+    if (userDelRes.deletedCount !== 1) {
+      return res.status(500).json({
+        success: false,
+        message: 'Failed to delete user record.',
+      });
+    }
+
+    await AuditLog.create({
+      admin: req.user.id,
+      action: 'DELETE_USER',
+      targetUser: targetUser._id,
+      targetEmail: targetUser.email,
+      details: {
+        outcome: 'success',
+        deletedCounts: {
+          expenses: expenseRes.deletedCount || 0,
+          groups: groupRes.deletedCount || 0,
+          pendingAuthLinks: linkRes.deletedCount || 0,
+          loginHistory: loginRes.deletedCount || 0,
+          feedback: feedbackRes.deletedCount || 0,
+        },
+      },
+      ipAddress: req.ip || req.socket?.remoteAddress || null,
+      userAgent: req.headers['user-agent'] || null,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'User account and associated personal data permanently deleted.',
+      deletedUserId: id,
+    });
+  } catch (err) {
+    console.error('[deleteAdminUser error]:', err.message);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to permanently delete user.',
+    });
   }
 };

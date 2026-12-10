@@ -11,6 +11,7 @@ import {
   getAdminFeedback,
   updateAdminFeedback,
   getAdminAuditLogs,
+  deleteAdminUser,
 } from '../controllers/adminController.js';
 
 const router = express.Router();
@@ -44,6 +45,7 @@ router.get('/users/:id', getAdminUserById);
 router.get('/users/:id/transactions', getAdminUserTransactions);
 router.patch('/users/:id/status', updateAdminUserStatus);
 router.post('/users/:id/reset-password', resetAdminUserPassword);
+router.delete('/users/:id', deleteAdminUser);
 
 // 3. User Feedback & Bug Reports
 router.get('/feedback', getAdminFeedback);

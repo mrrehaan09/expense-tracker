@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Link, useParams, useOutletContext } from 'react-router-dom';
+import { Link, useNavigate, useParams, useOutletContext } from 'react-router-dom';
+import api from '../../api/axiosInstance';
 import {
   ArrowLeft,
   UserCheck,
   UserX,
   Ban,
   KeyRound,
+  Trash2,
   Wallet,
   TrendingUp,
   TrendingDown,
@@ -37,6 +39,7 @@ import { formatINR, formatAdminDate } from '../../utils/formatters';
 
 export default function SuperAdminUserDossierPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { user: currentUser } = useAuth();
   const outletContext = useOutletContext() || {};
   const { refreshTrigger = 0, setIsRefreshing } = outletContext;
@@ -188,7 +191,17 @@ export default function SuperAdminUserDossierPage() {
           emailStatus: res.emailStatus,
           emailDispatched: res.emailDispatched,
         });
+      } else if (confirmAction.type === 'delete') {
+        const { data } = await api.delete(`/admin/users/${id}`);
         setConfirmAction(null);
+        navigate('/admin/users', {
+          replace: true,
+          state: {
+            notice:
+              data?.message ||
+              `User ${dossier?.email || ''} and associated data permanently deleted.`,
+          },
+        });
       }
     } catch (err) {
       setActionError(
@@ -419,6 +432,20 @@ export default function SuperAdminUserDossierPage() {
               <KeyRound className="w-3.5 h-3.5" />
               <span>Reset Password</span>
             </button>
+
+            {!isSelfAccount && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActionError('');
+                  setConfirmAction({ type: 'delete' });
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Account</span>
+              </button>
+            )}
           </div>
         </div>
 
